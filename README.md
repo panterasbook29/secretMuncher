@@ -11,8 +11,9 @@ See `docs/PLAN.md` for the design, `docs/STACK.md` for the tool stack, and `docs
 | D0 skeleton (store, HTTP layer, GitHub token pool, engine, report) | done |
 | D1 company footprint (variants, homepage links, Wikidata, crt.sh, GitHub orgs, job boards) | done |
 | D2 people (org members, contributors, git commit authors, hoardd, LinkedIn search, Hunter, email format) | done |
-| D3 identity resolution (person to code accounts) | next |
-| D4–D5, A1–A2 | planned |
+| D3 identity resolution (GitHub profiles, social links, GPG keys, exact author-email commit search, Gravatar, name search, GitLab and Hugging Face by username, pair scoring) | done |
+| D4 code collection and scanning | next |
+| D5, A1–A2 | planned (npm and PyPI maintainer lookups moved to D5 with packages) |
 
 ## Build
 
@@ -41,6 +42,8 @@ These collectors are skipped (and listed under Coverage with the fix) until conf
 | `hoardd` | `go install github.com/hoardd/hoardd-client@latest` and its `config.yml` at `~/.config/hoardd-client/config.yml`. `MUNCHER_HOARDD_LIMIT` (default 5000). |
 | `linkedin_serp` | Self-hosted SearXNG: see `deploy/searxng/settings.yml`, then `SEARXNG_URL=http://127.0.0.1:8888`. Or `BRAVE_API_KEY`. `MUNCHER_SERP_PAGES` (default 5). |
 | `hunter` | `HUNTERIO_API_KEY` (also read from `~/.config/hunter-io/.env`). `MUNCHER_HUNTER_MAX_REQUESTS` (default 1, 10 results). |
+| `forge_usernames` | Works without setup. `GITLAB_TOKEN` (read_user scope) adds the GitLab organization, LinkedIn, X and website fields, which gitlab.com hides from anonymous calls. |
+| `gravatar` | Works without setup. `GRAVATAR_API_KEY` raises the rate limit. |
 
 ## Run directory
 
@@ -60,6 +63,8 @@ Every entity's score is the sum, over features, of the strongest evidence for th
 | confirmed | ≥ 8 |
 | probable | ≥ 5 |
 | possible | ≥ 2 |
+
+People and accounts are scored twice. Each one has its own affiliation score (does this belong to the company), and every person/account pair has an identity score built from the match table (work email in commits or on the profile +8, profile links back to the person's LinkedIn or X +8, Gravatar of the work email verifies the account +8, GPG key with the work email +6, profile names the employer +4, same name +2 or +1, login looks like the name +1). Pairs with only name and username evidence are capped at 3. Pairs at 8 or more are linked `same_as`, and each side then inherits the other's affiliation score (capped at 8), so an employee's personal account qualifies for code collection. Pairs at 5 to 7 are linked `maybe_same_as` for a human check.
 
 Collectors that expand an entity further (for example, listing an org's repos) require probable or better. Everything below threshold is still listed in the report for review.
 

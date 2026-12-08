@@ -94,6 +94,16 @@ func (o *Out) Evidence(entityID int64, feature, value string, points float64, ur
 	})
 }
 
+// Match records evidence that a person and an account are the same human.
+func (o *Out) Match(personID, accountID int64, feature, value string, points float64, url string) error {
+	if personID == 0 || accountID == 0 {
+		return nil
+	}
+	return o.env.Store.AddMatch(store.Match{
+		PersonID: personID, AccountID: accountID, Collector: o.collector, Feature: feature, Value: value, Points: points, URL: url,
+	})
+}
+
 // Edge links two entities.
 func (o *Out) Edge(src, dst int64, rel string) error { return o.env.Store.AddEdge(src, dst, rel) }
 

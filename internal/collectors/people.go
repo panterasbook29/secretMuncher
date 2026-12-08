@@ -288,6 +288,16 @@ func emitIdentity(env *engine.Env, out *engine.Out, repo store.Entity, src, emai
 		if err := out.Evidence(aid, "contributor_to_company_repo", repo.Key, PtsContributor, src); err != nil {
 			return err
 		}
+		// The git author name on noreply commits is a (weak) name match.
+		if n, ok := people.ParseName(bestName(id.names)); ok {
+			if pid, err := env.Store.Lookup(KPerson, "", n.Key()); err != nil {
+				return err
+			} else if pid != 0 {
+				if err := out.Match(pid, aid, "name_exact", n.Full, MNameRare, src); err != nil {
+					return err
+				}
+			}
+		}
 		return out.Edge(aid, repo.ID, "contributed")
 	}
 	stats["first_commit"], stats["last_commit"] = id.first, id.last
@@ -391,7 +401,19 @@ func EmailFormat(_ context.Context, env *engine.Env) (int, error) {
 	}
 	created := 0
 	for _, p := range persons {
-		if hasReal[p.ID] || p.Points < engine.Possible {
+		if hasReal[p.ID] {
+			// A real address supersedes guesses made before it was known.
+			ids, _ := s.Neighbors(p.ID, "has_email")
+			for _, id := range ids {
+				if em, err := s.Entity(id); err == nil && boolean(em.Data, "generated") {
+					if _, err := s.SetEdge(p.ID, id, "has_email", false); err != nil {
+						return created, err
+					}
+				}
+			}
+			continue
+		}
+		if p.Points < engine.Possible {
 			continue
 		}
 		local := people.Local(pattern, people.Name{First: str(p.Data, "first"), Last: str(p.Data, "last")})

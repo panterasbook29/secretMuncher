@@ -57,12 +57,17 @@ func All() []engine.Collector {
 		Hoardd{},
 		Hunter{},
 		LinkedInSERP{},
+		GHUserProfile{},
+		GHCommitEmail{},
+		Gravatar{},
+		GHNameSearch{},
+		OtherForges{},
 	}
 }
 
 // Finalizers returns the graph-wide derivation steps, run when a round is idle.
 func Finalizers() []engine.Finalizer {
-	return []engine.Finalizer{EmailFormat}
+	return []engine.Finalizer{EmailFormat, ResolveIdentities}
 }
 
 func isSeed(e store.Entity) bool { b, _ := e.Data["seed"].(bool); return b }

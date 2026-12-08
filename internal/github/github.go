@@ -42,6 +42,7 @@ type Client struct {
 	BaseURL string
 	HTTP    *fetch.Client
 	MaxWait time.Duration
+	Spacing map[string]time.Duration // per-token pacing per bucket (tests zero it)
 
 	mu     sync.Mutex
 	tokens []*token
@@ -80,7 +81,10 @@ func TokensFromEnv() []string {
 
 // New builds a client. With no tokens it runs unauthenticated (60 req/h).
 func New(h *fetch.Client, tokens []string) *Client {
-	c := &Client{BaseURL: "https://api.github.com", HTTP: h, MaxWait: 15 * time.Minute}
+	c := &Client{BaseURL: "https://api.github.com", HTTP: h, MaxWait: 15 * time.Minute, Spacing: map[string]time.Duration{}}
+	for k, v := range spacing {
+		c.Spacing[k] = v
+	}
 	for _, t := range tokens {
 		c.tokens = append(c.tokens, &token{value: t, quotas: map[string]*quota{}})
 	}
@@ -130,7 +134,7 @@ func (c *Client) pick(bucket string) (*token, time.Duration) {
 	}
 	q := best.quotas[bucket]
 	start := now.Add(bestWait)
-	q.nextOK = start.Add(spacing[bucket])
+	q.nextOK = start.Add(c.Spacing[bucket])
 	return best, bestWait
 }
 
@@ -196,6 +200,9 @@ func (c *Client) Get(ctx context.Context, path string) (*fetch.Response, error) 
 			return r, ErrNotFound
 		case r.Status == 403 || r.Status == 429:
 			ra := fetch.RetryAfter(r.Header)
+			if ra == 0 && bytes.Contains(bytes.ToLower(r.Body), []byte("secondary rate limit")) {
+				ra = time.Duration(60*(attempt+1)) * time.Second // GitHub asks for at least a minute
+			}
 			if ra == 0 {
 				if r.Header.Get("X-Ratelimit-Remaining") != "0" {
 					// Plain 403: permission problem, not rate limit.

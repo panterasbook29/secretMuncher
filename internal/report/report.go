@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/panterasbook29/secretMuncher/internal/collectors"
 	"github.com/panterasbook29/secretMuncher/internal/engine"
 	"github.com/panterasbook29/secretMuncher/internal/run"
 	"github.com/panterasbook29/secretMuncher/internal/store"
@@ -35,6 +36,7 @@ type Report struct {
 	Failed []store.Job               `json:"failed_jobs"`
 	Gaps   []store.Gap               `json:"gaps"`
 	People []Person                  `json:"people"`
+	Idents []Identity                `json:"identities"`
 	Format string                    `json:"email_format"`
 	Counts map[string]int            `json:"counts"`
 }
@@ -49,6 +51,51 @@ type Person struct {
 	Emails   []string `json:"emails,omitempty"`
 	Accounts []string `json:"accounts,omitempty"`
 	Evidence []string `json:"evidence,omitempty"`
+}
+
+// Identity is a scored person/account pair.
+type Identity struct {
+	Person   string   `json:"person"`
+	Account  string   `json:"account"`
+	Points   float64  `json:"points"`
+	Tier     string   `json:"tier"`
+	Linked   string   `json:"linked,omitempty"` // same_as, maybe_same_as or ""
+	Features []string `json:"features"`
+}
+
+func buildIdentities(s *store.Store) ([]Identity, error) {
+	pairs, err := collectors.Pairs(s)
+	if err != nil {
+		return nil, err
+	}
+	var out []Identity
+	for _, p := range pairs {
+		if p.Points < engine.Possible {
+			continue
+		}
+		pe, err1 := s.Entity(p.Person)
+		ae, err2 := s.Entity(p.Account)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		id := Identity{Person: pe.Label, Account: ae.Platform + ":" + ae.Label, Points: p.Points, Tier: engine.Tier(p.Points), Features: p.Features}
+		for _, rel := range []string{"same_as", "maybe_same_as"} {
+			if ns, _ := s.Neighbors(p.Person, rel); containsID(ns, p.Account) {
+				id.Linked = rel
+			}
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+func containsID(ids []int64, id int64) bool {
+	for _, x := range ids {
+		if x == id {
+			return true
+		}
+	}
+	return false
 }
 
 var roleOrder = map[string]int{"engineering": 0, "devops": 1, "security": 2, "data": 3, "it": 4, "other": 5, "unknown": 6}
@@ -67,24 +114,30 @@ func buildPeople(s *store.Store) ([]Person, error) {
 		if p.Data["role_class"] == nil {
 			pr.Role = "unknown"
 		}
-		ids, err := s.Neighbors(p.ID, "")
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range ids {
-			e, err := s.Entity(id)
+		for _, rel := range []string{"same_as", "maybe_same_as", "has_email", "profile"} {
+			ids, err := s.Neighbors(p.ID, rel)
 			if err != nil {
-				continue
+				return nil, err
 			}
-			switch e.Kind {
-			case "email":
-				if g, _ := e.Data["generated"].(bool); g {
-					pr.Emails = append(pr.Emails, e.Key+" (guess)")
-				} else {
-					pr.Emails = append(pr.Emails, e.Key)
+			for _, id := range ids {
+				e, err := s.Entity(id)
+				if err != nil {
+					continue
 				}
-			case "account":
-				pr.Accounts = append(pr.Accounts, e.Platform+":"+e.Key)
+				switch {
+				case e.Kind == "email":
+					if g, _ := e.Data["generated"].(bool); g {
+						pr.Emails = append(pr.Emails, e.Key+" (guess)")
+					} else {
+						pr.Emails = append(pr.Emails, e.Key)
+					}
+				case rel == "same_as":
+					pr.Accounts = append(pr.Accounts, "**"+e.Platform+":"+e.Key+"**")
+				case rel == "maybe_same_as":
+					pr.Accounts = append(pr.Accounts, e.Platform+":"+e.Key+" (verify)")
+				default:
+					pr.Accounts = append(pr.Accounts, e.Platform+":"+e.Key)
+				}
 			}
 		}
 		ev, err := s.Evidence(p.ID)
@@ -139,6 +192,9 @@ func Build(d run.Dir, s *store.Store) (*Report, error) {
 		return nil, err
 	}
 	if rep.People, err = buildPeople(s); err != nil {
+		return nil, err
+	}
+	if rep.Idents, err = buildIdentities(s); err != nil {
 		return nil, err
 	}
 	rep.Format, _ = s.Meta("email_format")
@@ -238,6 +294,14 @@ func Markdown(w io.Writer, rep *Report) {
 	for _, pr := range rep.People {
 		p("| %s | %s | %s | %s | %g | %s | %s | %s |", esc(pr.Name), esc(pr.Title), pr.Role, pr.Tier, pr.Points,
 			esc(strings.Join(pr.Emails, ", ")), esc(strings.Join(pr.Accounts, ", ")), esc(strings.Join(pr.Evidence, ", ")))
+	}
+
+	p("\n## Identity matches (%d)\n", len(rep.Idents))
+	p("Person to account pairs scored on identity evidence. **same_as** (confirmed, 8+) accounts go to code collection, **maybe_same_as** (5 to 7) need a human check. Name-only evidence is capped at %d.\n", collectors.NameOnlyMatchCap)
+	p("| Person | Account | Tier | Points | Link | Evidence |")
+	p("|---|---|---|---|---|---|")
+	for _, id := range rep.Idents {
+		p("| %s | %s | %s | %g | %s | %s |", esc(id.Person), esc(id.Account), id.Tier, id.Points, id.Linked, esc(strings.Join(id.Features, ", ")))
 	}
 
 	p("\n## Official social accounts\n")

@@ -63,3 +63,18 @@ CREATE TABLE IF NOT EXISTS gap (
   reason    TEXT NOT NULL,
   at        TEXT NOT NULL
 );
+
+-- Identity evidence: one row per observed fact that a person and an account are
+-- the same human. Pair score = sum over features of the strongest row.
+CREATE TABLE IF NOT EXISTS match (
+  person_id    INTEGER NOT NULL REFERENCES entity (id),
+  account_id   INTEGER NOT NULL REFERENCES entity (id),
+  collector    TEXT NOT NULL,
+  feature      TEXT NOT NULL,
+  value        TEXT NOT NULL DEFAULT '',
+  points       REAL NOT NULL DEFAULT 0,
+  url          TEXT NOT NULL DEFAULT '',
+  retrieved_at TEXT NOT NULL,
+  UNIQUE (person_id, account_id, collector, feature, value)
+);
+CREATE INDEX IF NOT EXISTS match_account ON match (account_id);

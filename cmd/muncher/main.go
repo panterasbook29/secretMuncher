@@ -168,7 +168,7 @@ func runCmd(logger func() *slog.Logger) *cobra.Command {
 		},
 	}
 	c.Flags().IntVar(&opts.MaxRounds, "rounds", 8, "maximum collection rounds")
-	c.Flags().IntVar(&opts.MaxDepth, "max-depth", 4, "maximum pivot depth from the seeds")
+	c.Flags().IntVar(&opts.MaxDepth, "max-depth", 8, "maximum pivot depth from the seeds")
 	c.Flags().IntVar(&opts.Concurrency, "concurrency", 4, "parallel jobs")
 	c.Flags().IntVar(&opts.MaxAttempts, "max-attempts", 3, "retry failed jobs on later runs up to this many attempts")
 	c.Flags().StringSliceVar(&only, "only", nil, "run only these collectors (see `muncher collectors`)")

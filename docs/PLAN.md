@@ -237,7 +237,7 @@ muncher report    runs/acme --xlsx --html
 | D0 | Skeleton: Go module, SQLite schema, HTTP layer (retry, `retry-after`, per-host pacing), GitHub token pool, collector engine with job/coverage tracking, `report` | An end-to-end run on a test target writes a coverage report with zero silent gaps |
 | D1 | Stage 1 footprint: seeds and name variants, homepage social links, Wikidata, GitHub orgs with `is_verified` scoring, ATS job boards, crt.sh | Finds the official orgs and socials for past engagement customers |
 | D2 | Stages 2–3 people: GitHub org people and commit authors, hoardd, SearXNG LinkedIn dorks, Hunter, email format | Person list for a past engagement matches or beats the manual workflow |
-| D3 | Stage 4 identity resolution: GitHub (social_accounts, fullname, exact author-email), GitLab, HF, npm, PyPI, Gravatar, match scoring | Resolves known employee accounts from past engagements |
+| D3 | Stage 4 identity resolution: GitHub (social_accounts, fullname, exact author-email), GPG UIDs, Gravatar, GitLab and HF by username, match scoring (done; npm and PyPI moved to D5) | Resolves known employee accounts from past engagements |
 | D4 | Stages 5–6: mirrors, gists, force-push and deleted history, code search, gitleaks + TruffleHog + Kingfisher, dedupe, xlsx/HTML | Finds every repo and finding from past manual runs |
 | D5 | Bottom-up loop (commit authors, GH Archive), other forges, self-hosted forges, packages | Measurable recall gain |
 | A1 | AI dig agent + triage + guardrails (reads the same run DB) | Finds accounts or repos D0–D5 missed, zero canary violations |
