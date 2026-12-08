@@ -1,0 +1,211 @@
+// Package people parses person names, classifies job titles, and infers a
+// company's email address format from known (name, email) pairs.
+package people
+
+import (
+	"regexp"
+	"sort"
+	"strings"
+	"unicode"
+
+	"github.com/panterasbook29/secretMuncher/internal/names"
+)
+
+var honorifics = map[string]bool{
+	"mr": true, "mrs": true, "ms": true, "miss": true, "dr": true, "prof": true, "sir": true,
+	"jr": true, "sr": true, "ii": true, "iii": true, "iv": true, "phd": true, "md": true, "mba": true,
+	"cissp": true, "oscp": true, "pmp": true, "cpa": true, "msc": true, "bsc": true, "ceh": true,
+}
+
+// Words that start handles and team names, never a person's first name.
+var notFirstNames = map[string]bool{"the": true, "team": true, "admin": true, "root": true, "user": true, "my": true, "mr": true, "official": true}
+
+// Name is a parsed person name.
+type Name struct {
+	Full  string `json:"full"`
+	First string `json:"first"`
+	Last  string `json:"last"`
+}
+
+// Key is the dedupe key for a person ("jane doe").
+func (n Name) Key() string { return n.First + " " + n.Last }
+
+var reParen = regexp.MustCompile(`\([^)]*\)|\[[^]]*\]`)
+
+// ParseName extracts first and last name. It rejects handles and single words
+// ("jdoe", "build-bot") because those cannot be turned into email candidates.
+func ParseName(full string) (Name, bool) {
+	full = strings.TrimSpace(reParen.ReplaceAllString(full, " "))
+	if i := strings.IndexAny(full, ",|"); i > 0 {
+		full = full[:i] // "Jane Doe, CISSP" / "Jane Doe | Acme"
+	}
+	var ws []string
+	for _, w := range strings.Fields(names.Fold(full)) {
+		w = strings.Trim(w, ".'’-")
+		if w == "" || honorifics[strings.ReplaceAll(w, ".", "")] {
+			continue
+		}
+		if strings.IndexFunc(w, func(r rune) bool { return !unicode.IsLetter(r) && r != '-' && r != '\'' }) >= 0 {
+			return Name{}, false // digits or symbols: a handle, not a name
+		}
+		ws = append(ws, w)
+	}
+	if len(ws) < 2 || len(ws) > 5 || notFirstNames[ws[0]] {
+		return Name{}, false
+	}
+	first, last := ws[0], ws[len(ws)-1]
+	if len(first) < 2 || len(last) < 2 {
+		return Name{}, false
+	}
+	return Name{Full: strings.TrimSpace(full), First: first, Last: last}, true
+}
+
+var roleRules = []struct {
+	class string
+	re    *regexp.Regexp
+}{
+	{"security", regexp.MustCompile(`(?i)secur|pentest|penetration|offensive|appsec|infosec|soc analyst|red team|blue team|ciso|grc|threat`)},
+	{"devops", regexp.MustCompile(`(?i)devops|devsecops|\bsre\b|site reliability|platform eng|infrastructure|cloud eng|cloud architect|release eng|build eng|kubernetes`)},
+	{"data", regexp.MustCompile(`(?i)\bdata\b|machine learning|\bml\b|\bai\b|analytics|scientist|\bbi\b|database|\bdba\b`)},
+	{"engineering", regexp.MustCompile(`(?i)engineer|developer|\bdev\b|programmer|software|architect|\bcto\b|tech lead|full.?stack|front.?end|back.?end|mobile|\bqa\b|test automation`)},
+	{"it", regexp.MustCompile(`(?i)\bit\b|sysadmin|system administrator|systems admin|network|helpdesk|help desk|desktop support|\bcio\b|technology|technical support|administrator`)},
+}
+
+// RoleClass buckets a job title. Technical classes are resolved to code accounts first.
+func RoleClass(title string) string {
+	for _, r := range roleRules {
+		if r.re.MatchString(title) {
+			return r.class
+		}
+	}
+	if strings.TrimSpace(title) == "" {
+		return "unknown"
+	}
+	return "other"
+}
+
+// Technical reports whether a role class is worth prioritizing for code hunting.
+func Technical(class string) bool {
+	switch class {
+	case "engineering", "devops", "data", "security", "it":
+		return true
+	}
+	return false
+}
+
+// Pattern is an email local-part format.
+type Pattern struct {
+	ID    string
+	Build func(first, last string) string
+}
+
+func clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return -1
+	}, s)
+}
+
+func initial(s string) string {
+	if s == "" {
+		return ""
+	}
+	return string([]rune(s)[0])
+}
+
+// Patterns are the common corporate formats, most specific first.
+var Patterns = []Pattern{
+	{"{first}.{last}", func(f, l string) string { return f + "." + l }},
+	{"{f}{last}", func(f, l string) string { return initial(f) + l }},
+	{"{first}{last}", func(f, l string) string { return f + l }},
+	{"{first}_{last}", func(f, l string) string { return f + "_" + l }},
+	{"{f}.{last}", func(f, l string) string { return initial(f) + "." + l }},
+	{"{first}{l}", func(f, l string) string { return f + initial(l) }},
+	{"{first}-{last}", func(f, l string) string { return f + "-" + l }},
+	{"{last}.{first}", func(f, l string) string { return l + "." + f }},
+	{"{last}{f}", func(f, l string) string { return l + initial(f) }},
+	{"{last}{first}", func(f, l string) string { return l + f }},
+	{"{first}.{l}", func(f, l string) string { return f + "." + initial(l) }},
+	{"{first}", func(f, l string) string { return f }},
+	{"{last}", func(f, l string) string { return l }},
+}
+
+// Local builds the local part for a pattern id.
+func Local(patternID string, n Name) string {
+	f, l := clean(n.First), clean(n.Last)
+	for _, p := range Patterns {
+		if p.ID == patternID {
+			return p.Build(f, l)
+		}
+	}
+	return ""
+}
+
+// Match returns the pattern ids that produce local for name n.
+func Match(local string, n Name) []string {
+	local = strings.ToLower(local)
+	if i := strings.Index(local, "+"); i > 0 {
+		local = local[:i]
+	}
+	f, l := clean(n.First), clean(n.Last)
+	var out []string
+	for _, p := range Patterns {
+		if p.Build(f, l) == local {
+			out = append(out, p.ID)
+		}
+	}
+	return out
+}
+
+// FormatVote is one inferred pattern with its support.
+type FormatVote struct {
+	Pattern string  `json:"pattern"`
+	Count   int     `json:"count"`
+	Share   float64 `json:"share"`
+}
+
+// InferFormat votes over (name, local-part) samples. Samples that match several
+// patterns split their vote. Returns patterns sorted by support.
+func InferFormat(samples map[string]Name) []FormatVote {
+	votes := map[string]float64{}
+	total := 0.0
+	for local, n := range samples {
+		ms := Match(local, n)
+		if len(ms) == 0 {
+			continue
+		}
+		total++
+		for _, m := range ms {
+			votes[m] += 1 / float64(len(ms))
+		}
+	}
+	var out []FormatVote
+	for p, v := range votes {
+		out = append(out, FormatVote{Pattern: p, Count: int(v + 0.5), Share: v / total})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Share != out[j].Share {
+			return out[i].Share > out[j].Share
+		}
+		return out[i].Pattern < out[j].Pattern
+	})
+	return out
+}
+
+var bots = regexp.MustCompile(`(?i)\[bot\]|dependabot|renovate|github-actions|actions@github|noreply@github\.com|greenkeeper|snyk-bot|semantic-release|^bot@|-bot@|jenkins@|gitlab-ci|ci@|build@`)
+
+// IsBot reports whether a git identity is automation.
+func IsBot(name, email string) bool { return bots.MatchString(name) || bots.MatchString(email) }
+
+var reNoreply = regexp.MustCompile(`(?i)^(?:\d+\+)?([a-z0-9-]+)@users\.noreply\.github\.com$`)
+
+// NoreplyLogin extracts the GitHub login from a private noreply address.
+func NoreplyLogin(email string) (string, bool) {
+	m := reNoreply.FindStringSubmatch(strings.TrimSpace(email))
+	if m == nil {
+		return "", false
+	}
+	return strings.ToLower(m[1]), true
+}

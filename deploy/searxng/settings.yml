@@ -1,0 +1,22 @@
+# Minimal SearXNG config for muncher's linkedin_serp collector.
+# Start:  docker run -d --name searxng -p 127.0.0.1:8888:8080 \
+#           -v "$PWD/deploy/searxng:/etc/searxng" searxng/searxng
+# Then:   export SEARXNG_URL=http://127.0.0.1:8888
+use_default_settings: true
+server:
+  secret_key: "change-me-to-a-random-string"
+  limiter: false          # local use only; bound to 127.0.0.1 above
+  image_proxy: false
+search:
+  formats:
+    - html
+    - json                # required: muncher reads JSON results
+engines:
+  - name: google
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: brave
+    disabled: false
