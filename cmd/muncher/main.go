@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -55,6 +56,11 @@ func initCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if out == "" {
 				return fmt.Errorf("--out is required")
+			}
+			for _, o := range orgs { // validate before anything is written
+				if platform, handle, ok := strings.Cut(o, ":"); !ok || platform == "" || handle == "" {
+					return fmt.Errorf("--org %q: want platform:handle, e.g. github:acme", o)
+				}
 			}
 			d, err := run.Create(out, run.Config{Company: company, Domains: domains, Orgs: orgs})
 			if err != nil {
@@ -141,8 +147,18 @@ func runCmd(logger func() *slog.Logger) *cobra.Command {
 				log.Info("github tokens", "count", len(tokens))
 			}
 			opts.Only = map[string]bool{}
+			known := map[string]bool{}
+			for _, c := range collectors.All() {
+				known[c.Name()] = true
+			}
 			for _, o := range only {
+				if !known[o] {
+					return fmt.Errorf("--only %q: unknown collector (see: muncher collectors)", o)
+				}
 				opts.Only[o] = true
+			}
+			if opts.MaxRounds < 1 || opts.Concurrency < 1 || opts.MaxAttempts < 1 || opts.MaxDepth < 0 {
+				return fmt.Errorf("--rounds, --concurrency and --max-attempts must be at least 1, --max-depth at least 0")
 			}
 			en := &engine.Engine{
 				Env:        &engine.Env{Run: d, Store: s, HTTP: h, GitHub: gh, Log: log},
@@ -163,11 +179,11 @@ func runCmd(logger func() *slog.Logger) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("report: %s\n", md)
+			fmt.Printf("report: %s\nfindings: %s\n", md, filepath.Join(filepath.Dir(md), "findings.csv"))
 			return nil
 		},
 	}
-	c.Flags().IntVar(&opts.MaxRounds, "rounds", 8, "maximum collection rounds")
+	c.Flags().IntVar(&opts.MaxRounds, "rounds", 30, "maximum rounds that run jobs (finalizer-only rounds are not counted)")
 	c.Flags().IntVar(&opts.MaxDepth, "max-depth", 8, "maximum pivot depth from the seeds")
 	c.Flags().IntVar(&opts.Concurrency, "concurrency", 4, "parallel jobs")
 	c.Flags().IntVar(&opts.MaxAttempts, "max-attempts", 3, "retry failed jobs on later runs up to this many attempts")
@@ -198,7 +214,7 @@ func reportCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("%s\n%s\n", mp, jp)
+			fmt.Printf("%s\n%s\n%s\n", mp, jp, filepath.Join(filepath.Dir(mp), "findings.csv"))
 			return nil
 		},
 	}

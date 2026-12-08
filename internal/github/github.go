@@ -98,6 +98,10 @@ func New(h *fetch.Client, tokens []string) *Client {
 func (c *Client) Authenticated() bool { return c.tokens[0].value != "" }
 
 func bucketFor(path string) string {
+	// Link-header pages are absolute URLs: classify by their path.
+	if u, err := url.Parse(path); err == nil && u.Path != "" {
+		path = u.Path
+	}
 	switch {
 	case strings.HasPrefix(path, "/search/code"):
 		return "code_search"

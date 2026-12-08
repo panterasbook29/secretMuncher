@@ -38,6 +38,20 @@ func (c CrtSh) Run(ctx context.Context, env *engine.Env, e store.Entity, out *en
 	if r.Status != 200 {
 		return fmt.Errorf("crt.sh HTTP %d", r.Status)
 	}
+	if r.Truncated {
+		// Too many certificates: retry with expired ones excluded.
+		if r, err = env.HTTP.Get(ctx, ep+"?q=%25."+e.Key+"&output=json&exclude=expired", nil); err != nil {
+			return err
+		}
+		if r.Status != 200 {
+			return fmt.Errorf("crt.sh HTTP %d", r.Status)
+		}
+		out.Gap("domain:"+e.Key, "crt.sh result too large; only unexpired certificates were read")
+		if r.Truncated {
+			out.Gap("domain:"+e.Key, "crt.sh result too large even without expired certificates; hostnames not collected")
+			return nil
+		}
+	}
 	var rows []struct {
 		NameValue string `json:"name_value"`
 		NotAfter  string `json:"not_after"`

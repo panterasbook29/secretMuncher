@@ -62,6 +62,11 @@ func All() []engine.Collector {
 		Gravatar{},
 		GHNameSearch{},
 		OtherForges{},
+		GHAccountRepos{},
+		CodeMirror{},
+		Scanner{Tool: "gitleaks"},
+		Scanner{Tool: "trufflehog"},
+		GHCodeSearch{},
 	}
 }
 

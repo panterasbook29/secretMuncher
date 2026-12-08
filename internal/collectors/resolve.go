@@ -122,6 +122,11 @@ func ResolveIdentities(_ context.Context, env *engine.Env) (int, error) {
 			}
 			if c {
 				changed++
+				if r == "same_as" && rel != "same_as" {
+					if err := dropDerived(s, p.Person, p.Account); err != nil {
+						return changed, err
+					}
+				}
 			}
 		}
 	}
@@ -181,4 +186,25 @@ func contains(ids []int64, id int64) bool {
 		}
 	}
 	return false
+}
+
+// dropDerived undoes work that assumed a same_as link which has just been
+// removed. Forge matches are only made from confirmed GitHub links, so the
+// person's forge matches are dropped and recomputed from the links that remain;
+// the demoted account's forge job also reruns for its new owner.
+func dropDerived(s *store.Store, person, account int64) error {
+	name := OtherForges{}.Name()
+	if err := s.DeleteMatchesBy(person, name); err != nil {
+		return err
+	}
+	ids, err := s.Neighbors(person, "same_as")
+	if err != nil {
+		return err
+	}
+	for _, id := range append(ids, account) {
+		if err := s.ResetJobs(id, name); err != nil {
+			return err
+		}
+	}
+	return nil
 }

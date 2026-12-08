@@ -78,3 +78,28 @@ CREATE TABLE IF NOT EXISTS match (
   UNIQUE (person_id, account_id, collector, feature, value)
 );
 CREATE INDEX IF NOT EXISTS match_account ON match (account_id);
+
+-- One row per secret location reported by a scanner. Unique secrets are grouped
+-- by secret_hash (sha256 of the raw value). The raw value stays in this database
+-- only; reports show it redacted.
+CREATE TABLE IF NOT EXISTS finding (
+  id          INTEGER PRIMARY KEY,
+  repo_id     INTEGER NOT NULL REFERENCES entity (id),
+  scanner     TEXT NOT NULL,
+  rule        TEXT NOT NULL,
+  secret_hash TEXT NOT NULL,
+  secret      TEXT NOT NULL,
+  file        TEXT NOT NULL DEFAULT '',
+  commit_sha  TEXT NOT NULL DEFAULT '',
+  author      TEXT NOT NULL DEFAULT '',
+  email       TEXT NOT NULL DEFAULT '',
+  date        TEXT NOT NULL DEFAULT '',
+  line        INTEGER NOT NULL DEFAULT 0,
+  match       TEXT NOT NULL DEFAULT '',
+  on_branch   INTEGER NOT NULL DEFAULT -1, -- commit reachable from a branch (1), only from PR or recovered refs (0), unknown (-1)
+  in_head     INTEGER NOT NULL DEFAULT -1, -- secret still in the file at HEAD
+  context     TEXT NOT NULL DEFAULT '',    -- path of the +-20 line context file
+  found_at    TEXT NOT NULL,
+  UNIQUE (repo_id, scanner, rule, secret_hash, file, commit_sha, line)
+);
+CREATE INDEX IF NOT EXISTS finding_hash ON finding (secret_hash);

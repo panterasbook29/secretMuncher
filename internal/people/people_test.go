@@ -60,3 +60,32 @@ func TestRoleAndBots(t *testing.T) {
 		t.Error("NoreplyLogin")
 	}
 }
+
+func TestReviewRegressions(t *testing.T) {
+	if IsBot("Marci Lee", "marci@acme.com") || IsBot("Staci", "staci@acme.com") {
+		t.Error("names ending in 'ci' are not bots")
+	}
+	if !IsBot("CI", "ci@acme.com") || !IsBot("x", "build@acme.com") {
+		t.Error("ci@ and build@ are bots")
+	}
+	for in, want := range map[string]string{
+		"Jane Doe - CTO":       "jane doe",
+		"Jane Doe – Acme Corp": "jane doe",
+		"Jane Doe at Acme":     "jane doe",
+		"Mary Doe-Smith":       "mary doe-smith",
+		"Conan O’Brien":        "conan o'brien",
+	} {
+		n, ok := ParseName(in)
+		if !ok || n.Key() != want {
+			t.Errorf("ParseName(%q) = %q %v, want %q", in, n.Key(), ok, want)
+		}
+	}
+	for title, want := range map[string]string{
+		"Sales Engineer": "other", "HR Administrator": "other", "Security Guard": "other",
+		"Systems Administrator": "it", "Site Reliability Engineer": "devops",
+	} {
+		if got := RoleClass(title); got != want {
+			t.Errorf("RoleClass(%q) = %s, want %s", title, got, want)
+		}
+	}
+}

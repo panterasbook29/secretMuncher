@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -119,7 +120,10 @@ func (Hoardd) Run(ctx context.Context, env *engine.Env, e store.Entity, out *eng
 			kept++
 		}
 	}
-	if fmt.Sprint(n) == limit {
+	if runErr != nil {
+		out.Gap("domain:"+e.Key, fmt.Sprintf("hoardd-client failed after %d records (results incomplete): %v: %.200s", n, runErr, strings.TrimSpace(stderr.String())))
+	}
+	if lim, _ := strconv.Atoi(limit); lim > 0 && n >= lim {
 		out.Gap("domain:"+e.Key, "hoardd hit --limit "+limit+"; raise MUNCHER_HOARDD_LIMIT")
 	}
 	env.Log.Info("hoardd", "domain", e.Key, "records", n, "kept", kept)

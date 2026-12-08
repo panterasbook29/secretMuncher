@@ -278,7 +278,7 @@ func (s *Store) Lookup(kind, platform, key string) (int64, error) {
 
 // Sources returns entity ids with an edge rel pointing at dst.
 func (s *Store) Sources(dst int64, rel string) ([]int64, error) {
-	rows, err := s.db.Query(`SELECT src FROM edge WHERE dst=? AND rel=?`, dst, rel)
+	rows, err := s.db.Query(`SELECT src FROM edge WHERE dst=? AND rel=? ORDER BY src`, dst, rel)
 	if err != nil {
 		return nil, err
 	}

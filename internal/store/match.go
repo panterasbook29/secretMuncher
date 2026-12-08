@@ -100,3 +100,39 @@ func (s *Store) DeleteEvidence(id int64) error {
 	_, err := s.db.Exec(`DELETE FROM evidence WHERE id=?`, id)
 	return err
 }
+
+// DeleteMatchesBy removes every match row one collector wrote for a person.
+func (s *Store) DeleteMatchesBy(personID int64, collector string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM match WHERE person_id=? AND collector=?`, personID, collector)
+	return err
+}
+
+// ResetJobs forgets the given collectors' jobs on an entity so they run again.
+func (s *Store) ResetJobs(entityID int64, collectors ...string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range collectors {
+		if _, err := s.db.Exec(`DELETE FROM job WHERE entity_id=? AND collector=?`, entityID, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AbortJob marks a job interrupted (Ctrl-C, shutdown) without spending an attempt.
+func (s *Store) AbortJob(collector string, entityID int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`UPDATE job SET state='interrupted', attempts=MAX(attempts-1,0), finished_at=? WHERE collector=? AND entity_id=?`, now(), collector, entityID)
+	return err
+}
+
+// DeleteGaps removes every gap recorded by a collector.
+func (s *Store) DeleteGaps(collector string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM gap WHERE collector=?`, collector)
+	return err
+}

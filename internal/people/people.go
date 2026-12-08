@@ -30,14 +30,22 @@ type Name struct {
 // Key is the dedupe key for a person ("jane doe").
 func (n Name) Key() string { return n.First + " " + n.Last }
 
+// reNameTail finds a title or employer appended to a name. A hyphen inside a
+// word ("Doe-Smith") is kept; a spaced dash or " at " starts the tail.
+var reNameTail = regexp.MustCompile(`\s+(?:[-–—]|@|at)\s+`)
+
 var reParen = regexp.MustCompile(`\([^)]*\)|\[[^]]*\]`)
 
 // ParseName extracts first and last name. It rejects handles and single words
 // ("jdoe", "build-bot") because those cannot be turned into email candidates.
 func ParseName(full string) (Name, bool) {
 	full = strings.TrimSpace(reParen.ReplaceAllString(full, " "))
+	full = strings.NewReplacer("’", "'", "‘", "'").Replace(full)
 	if i := strings.IndexAny(full, ",|"); i > 0 {
 		full = full[:i] // "Jane Doe, CISSP" / "Jane Doe | Acme"
+	}
+	if loc := reNameTail.FindStringIndex(full); loc != nil && loc[0] > 0 {
+		full = full[:loc[0]] // "Jane Doe - CTO" / "Jane Doe at Acme"
 	}
 	var ws []string
 	for _, w := range strings.Fields(names.Fold(full)) {
@@ -64,6 +72,7 @@ var roleRules = []struct {
 	class string
 	re    *regexp.Regexp
 }{
+	{"other", regexp.MustCompile(`(?i)security guard|security officer \(physical|sales engineer|hr administrator|office administrator|benefits administrator|social network|marketing analytics`)},
 	{"security", regexp.MustCompile(`(?i)secur|pentest|penetration|offensive|appsec|infosec|soc analyst|red team|blue team|ciso|grc|threat`)},
 	{"devops", regexp.MustCompile(`(?i)devops|devsecops|\bsre\b|site reliability|platform eng|infrastructure|cloud eng|cloud architect|release eng|build eng|kubernetes`)},
 	{"data", regexp.MustCompile(`(?i)\bdata\b|machine learning|\bml\b|\bai\b|analytics|scientist|\bbi\b|database|\bdba\b`)},
@@ -194,7 +203,7 @@ func InferFormat(samples map[string]Name) []FormatVote {
 	return out
 }
 
-var bots = regexp.MustCompile(`(?i)\[bot\]|dependabot|renovate|github-actions|actions@github|noreply@github\.com|greenkeeper|snyk-bot|semantic-release|^bot@|-bot@|jenkins@|gitlab-ci|ci@|build@`)
+var bots = regexp.MustCompile(`(?i)\[bot\]|dependabot|renovate|github-actions|actions@github|noreply@github\.com|greenkeeper|snyk-bot|semantic-release|^bot@|-bot@|^jenkins@|gitlab-ci|^ci@|^build@`)
 
 // IsBot reports whether a git identity is automation.
 func IsBot(name, email string) bool { return bots.MatchString(name) || bots.MatchString(email) }

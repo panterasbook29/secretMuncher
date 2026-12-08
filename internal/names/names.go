@@ -138,7 +138,7 @@ func CompanyVariants(company string, domains []string) []Variant {
 			if len(core) >= 3 {
 				var a strings.Builder
 				for _, w := range core {
-					a.WriteByte(w[0])
+					a.WriteRune([]rune(w)[0])
 				}
 				add(a.String(), "acronym", true)
 			}
@@ -168,11 +168,18 @@ func Similar(candidate, company string) (exact, partial bool) {
 	if cn == kn {
 		return true, true
 	}
-	cw := strings.Join(Words(candidate), " ")
+	words := Words(candidate)
+	has := map[string]bool{}
+	for _, w := range words {
+		has[w] = true
+	}
 	for _, w := range CoreWords(company) {
-		if !strings.Contains(cw, w) && !strings.Contains(cn, w) {
-			return false, false
+		// Short words must match a whole word ("go" is in almost anything);
+		// longer ones may sit inside a joined handle ("acmecorp").
+		if has[w] || (len(w) >= 5 && strings.Contains(cn, w)) {
+			continue
 		}
+		return false, false
 	}
 	return false, true
 }

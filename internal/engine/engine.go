@@ -147,7 +147,15 @@ func (en *Engine) Run(ctx context.Context) error {
 	if err := en.Env.Store.ResetRunning(); err != nil {
 		return err
 	}
-	for round := 1; round <= en.Opts.MaxRounds; round++ {
+	// Engine gaps describe the previous invocation (round budget, token); this
+	// run re-adds whatever still applies.
+	if err := en.Env.Store.DeleteGaps("engine"); err != nil {
+		return err
+	}
+	// Only rounds that run jobs count; idle rounds that only run finalizers are
+	// bounded separately so a finalizer that never settles cannot loop forever.
+	idle := 0
+	for round := 1; round <= en.Opts.MaxRounds; {
 		tasks, err := en.plan()
 		if err != nil {
 			return err
@@ -166,16 +174,24 @@ func (en *Engine) Run(ctx context.Context) error {
 				return nil
 			}
 			en.Env.Log.Info("finalizers derived new entities", "n", created)
+			if idle++; idle > maxIdleRounds {
+				return en.Env.Store.AddGap("engine", "run", fmt.Sprintf("finalizers still changing the graph after %d idle rounds", maxIdleRounds))
+			}
 			continue
 		}
+		idle = 0
 		en.Env.Log.Info("round", "n", round, "jobs", len(tasks))
 		if err := en.execute(ctx, tasks); err != nil {
 			return err
 		}
+		round++
 	}
 	en.Env.Log.Warn("stopped at max rounds; frontier may not be exhausted", "max", en.Opts.MaxRounds)
 	return en.Env.Store.AddGap("engine", "run", fmt.Sprintf("stopped at --rounds %d before reaching a fixed point", en.Opts.MaxRounds))
 }
+
+// maxIdleRounds bounds consecutive finalizer-only rounds.
+const maxIdleRounds = 20
 
 func (en *Engine) plan() ([]task, error) {
 	ents, err := en.Env.Store.Entities("")
@@ -254,6 +270,12 @@ func (en *Engine) one(ctx context.Context, t task) {
 		en.skipped.Store(fmt.Sprint(name, "|", t.e.ID), true)
 		_ = s.AddGap(name, subject, store.JobGapPrefix+err.Error())
 		en.Env.Log.Warn("collector not configured", "collector", name, "reason", err)
+	case ctx.Err() != nil:
+		// Interrupted, not failed: do not spend an attempt or record a gap.
+		if err := s.AbortJob(name, t.e.ID); err != nil {
+			en.Env.Log.Error("abort job", "err", err)
+		}
+		return
 	default:
 		state, msg = "error", err.Error()
 		en.skipped.Store(fmt.Sprint(name, "|", t.e.ID), true) // retry on the next invocation, not the next round

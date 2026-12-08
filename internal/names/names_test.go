@@ -67,3 +67,12 @@ func TestSimilar(t *testing.T) {
 		t.Error("fold")
 	}
 }
+
+func TestSimilarWholeWords(t *testing.T) {
+	if _, p := Similar("pacmeister", "Acme"); p {
+		t.Error("short company word must match a whole word")
+	}
+	if _, p := Similar("Acme Labs", "Acme"); !p {
+		t.Error("whole word should match")
+	}
+}

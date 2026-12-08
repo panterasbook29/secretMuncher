@@ -162,6 +162,9 @@ type Feature struct {
 	Points  float64
 }
 
+// PtsPersonalAccount offsets a website link to what is really a person's profile.
+const PtsPersonalAccount = -4
+
 // ScoreOwner turns a GitHub profile into attribution features.
 func ScoreOwner(env *engine.Env, p ghProfile) []Feature {
 	cfg := env.Run.Config
@@ -208,6 +211,19 @@ func ScoreOwner(env *engine.Env, p ghProfile) []Feature {
 		if strings.Contains(desc, d) {
 			fs = append(fs, Feature{"description_mentions_domain", d, PtsNamePartial})
 			break
+		}
+	}
+	// A user account (not an org) with no domain or name tie is most likely a
+	// person, e.g. an employee profile linked from the team page.
+	if p.Type == "User" && ownDomains == 0 {
+		named := false
+		for _, f := range fs {
+			if f.Points > 0 && f.Feature != "description_mentions_domain" {
+				named = true
+			}
+		}
+		if !named {
+			fs = append(fs, Feature{"personal_user_account", p.Login, PtsPersonalAccount})
 		}
 	}
 	return fs
@@ -260,7 +276,7 @@ func (GHOwnerRepos) Run(ctx context.Context, env *engine.Env, e store.Entity, ou
 			}
 			n++
 			id, err := out.Entity(KRepo, "github", strings.ToLower(r.FullName), r.FullName, map[string]any{
-				"fork": r.Fork, "archived": r.Archived, "size_kb": r.Size, "language": r.Language,
+				"scope": ScopeCompany, "fork": r.Fork, "archived": r.Archived, "size_kb": r.Size, "language": r.Language,
 				"pushed_at": r.PushedAt, "created_at": r.CreatedAt, "has_wiki": r.HasWiki, "has_pages": r.HasPages,
 				"default_branch": r.DefaultBranch, "description": r.Description, "stars": r.Stars, "url": r.HTMLURL,
 			})
@@ -269,6 +285,11 @@ func (GHOwnerRepos) Run(ctx context.Context, env *engine.Env, e store.Entity, ou
 			}
 			if err := out.Evidence(id, "owned_by", e.Key, e.Points, p.URL); err != nil {
 				return err
+			}
+			if e.Points >= engine.Probable {
+				if err := upgradeToCompany(env, out, id); err != nil {
+					return err
+				}
 			}
 			if err := out.Edge(e.ID, id, "owns"); err != nil {
 				return err
@@ -283,7 +304,8 @@ func (GHOwnerRepos) Run(ctx context.Context, env *engine.Env, e store.Entity, ou
 	if !isOrg {
 		return nil
 	}
-	_, err = env.GitHub.Paginate(ctx, "/orgs/"+url.PathEscape(e.Key)+"/public_members?per_page=100", 0, func(p github.Page) error {
+	// Public members: capped, since each one fans out into profiles, repos and clones.
+	membersTruncated, err := env.GitHub.Paginate(ctx, "/orgs/"+url.PathEscape(e.Key)+"/public_members?per_page=100", 10, func(p github.Page) error {
 		for _, raw := range p.Items {
 			var m struct {
 				Login string `json:"login"`
@@ -304,5 +326,8 @@ func (GHOwnerRepos) Run(ctx context.Context, env *engine.Env, e store.Entity, ou
 		}
 		return nil
 	})
+	if membersTruncated {
+		out.Gap("org:github:"+e.Key, "public member listing capped at 1000")
+	}
 	return err
 }

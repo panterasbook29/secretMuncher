@@ -12,8 +12,9 @@ See `docs/PLAN.md` for the design, `docs/STACK.md` for the tool stack, and `docs
 | D1 company footprint (variants, homepage links, Wikidata, crt.sh, GitHub orgs, job boards) | done |
 | D2 people (org members, contributors, git commit authors, hoardd, LinkedIn search, Hunter, email format) | done |
 | D3 identity resolution (GitHub profiles, social links, GPG keys, exact author-email commit search, Gravatar, name search, GitLab and Hugging Face by username, pair scoring) | done |
-| D4 code collection and scanning | next |
-| D5, A1–A2 | planned (npm and PyPI maintainer lookups moved to D5 with packages) |
+| D4 code collection and scanning (employee repos and gists, full mirrors with PR heads, force-pushed and deleted-branch history, wikis, domain code search, gitleaks + TruffleHog, dedupe, findings.csv) | done |
+| D5 bottom-up loop, other forges, packages (npm, PyPI), Kingfisher, Actions logs, BigQuery force-push table | next |
+| A1–A2 | planned |
 
 ## Build
 
@@ -32,6 +33,29 @@ muncher collectors                                                 # list collec
 ```
 
 GitHub tokens come from `GITHUB_TOKENS` (comma separated, ideally from different users), then `GITHUB_TOKEN`, then `gh auth token`.
+
+## Scanners
+
+`scan_gitleaks` and `scan_trufflehog` run as subprocesses with verification off. Nothing found is ever tested against a live service. They are found on PATH, in `~/go/bin`, or through `MUNCHER_GITLEAKS` / `MUNCHER_TRUFFLEHOG`.
+
+```
+go install github.com/zricethezav/gitleaks/v8@latest
+# TruffleHog cannot be built with go install; take the release binary and check it:
+gh release download -R trufflesecurity/trufflehog -p '*_linux_amd64.tar.gz' -p '*checksums.txt'
+sha256sum -c --ignore-missing *checksums.txt && tar -xzf *_linux_amd64.tar.gz trufflehog && install -m 0755 trufflehog ~/go/bin/
+```
+
+What gets cloned, by scope:
+
+| Scope | What | Extra |
+|---|---|---|
+| `company` | Repos of company orgs (probable or better) | PR heads, commits recovered from force pushes and deleted branches (GitHub activity API), wiki |
+| `employee` | Public repos of employee accounts (probable or better) | Forks only if they have commits of their own |
+| `gist` | Gists of employee accounts | |
+| `work_email_commits` | Any repo with commits authored from a company address | Only findings by those addresses are kept |
+| `mentions_domain` | Code search hits for the seed domains | Listed, not cloned |
+
+Repos over `MUNCHER_MAX_REPO_MB` (default 1024) are skipped and recorded as a gap.
 
 ## Optional sources
 
@@ -52,6 +76,9 @@ These collectors are skipped (and listed under Coverage with the fix) until conf
 | `run.json` | Seeds |
 | `run.db` | SQLite: entities, evidence (scored), edges, jobs, gaps |
 | `raw/` | Every successful response body, for tracing evidence |
+| `git/` | Bare mirrors (full history) |
+| `findings/` | Context files: 20 lines either side of each secret, up to 3 per secret |
+| `findings.csv` | Every secret location, values redacted |
 | `report.md`, `report.json` | Output |
 
 ## Scoring

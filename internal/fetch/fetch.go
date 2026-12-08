@@ -31,6 +31,8 @@ type Response struct {
 	Header  http.Header
 	Body    []byte
 	RawPath string // archived copy of Body, "" if not archived
+	// Truncated means the body hit MaxBody and was cut. It is not archived.
+	Truncated bool
 }
 
 // Client is safe for concurrent use.
@@ -93,12 +95,16 @@ func (c *Client) Once(ctx context.Context, req *http.Request) (*Response, error)
 		return nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, c.MaxBody))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, c.MaxBody+1))
 	if err != nil {
 		return nil, err
 	}
-	r := &Response{URL: req.URL.String(), Status: resp.StatusCode, Header: resp.Header, Body: body}
-	if c.RawDir != "" && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	truncated := int64(len(body)) > c.MaxBody
+	if truncated {
+		body = body[:c.MaxBody]
+	}
+	r := &Response{URL: req.URL.String(), Status: resp.StatusCode, Header: resp.Header, Body: body, Truncated: truncated}
+	if c.RawDir != "" && resp.StatusCode >= 200 && resp.StatusCode < 300 && !truncated {
 		r.RawPath = c.archive(r.URL, body)
 	}
 	return r, nil

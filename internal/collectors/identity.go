@@ -389,21 +389,20 @@ func (GHUserProfile) Run(ctx context.Context, env *engine.Env, e store.Entity, o
 	// Who is this?
 	c := candidates{}
 	n, nameOK := people.ParseName(p.Name)
+	madeHere := map[int64]bool{} // people created from this profile: their name match would be circular
 	for _, w := range work {
-		pid, err := personForEmail(env, w.addr)
+		// A GPG UID is self-asserted: it may tie the account to an existing
+		// person, but never creates one.
+		create := nameOK && w.feature != "gpg_uid_company_email"
+		pid, created, err := ownerOrCreate(env, out, w.addr, n, create, p.Location)
 		if err != nil {
 			return err
 		}
-		if pid == 0 && nameOK {
-			if pid, err = upsertPerson(out, n, "", p.Location); err != nil {
-				return err
-			}
+		if created {
+			madeHere[pid] = true
 		}
-		if pid != 0 {
+		if pid != 0 && w.feature != "gpg_uid_company_email" { // a GPG claim stays a match, never employment evidence
 			pp := float64(PtsCommitCompanyEmail)
-			if w.feature == "gpg_uid_company_email" {
-				pp = PtsRecordCompanyEmail
-			}
 			if w.feature == "public_email_on_company_domain" {
 				pp = PtsPublicCompanyEmail
 			}
@@ -451,7 +450,7 @@ func (GHUserProfile) Run(ctx context.Context, env *engine.Env, e store.Entity, o
 	if nameOK {
 		if pid, err := env.Store.Lookup(KPerson, "", n.Key()); err != nil {
 			return err
-		} else if pid != 0 {
+		} else if pid != 0 && !madeHere[pid] {
 			c.add(pid, "name_exact", p.Name, MNameRare)
 		}
 	}
@@ -679,14 +678,11 @@ func (GHCommitEmail) Run(ctx context.Context, env *engine.Env, e store.Entity, o
 			if !ok {
 				continue
 			}
-			pid, err := upsertPerson(out, n, "", "")
+			pid, _, err := ownerOrCreate(env, out, e.Key, n, true, "")
 			if err != nil {
 				return err
 			}
 			if err := out.Evidence(pid, "commit_email_on_company_domain", e.Key, PtsCommitCompanyEmail, src); err != nil {
-				return err
-			}
-			if _, err := linkEmail(out, pid, e.Key, nil); err != nil {
 				return err
 			}
 			pids = []int64{pid}
@@ -706,6 +702,9 @@ func (GHCommitEmail) Run(ctx context.Context, env *engine.Env, e store.Entity, o
 				return err
 			}
 			if err := out.Evidence(rid, "employee_commit_with_company_email", e.Key, PtsEmployeeCommitRepo, it.HTMLURL); err != nil {
+				return err
+			}
+			if err := setScope(env, out, rid, ScopeWorkEmail); err != nil {
 				return err
 			}
 		}

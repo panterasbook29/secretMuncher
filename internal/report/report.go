@@ -2,6 +2,7 @@
 package report
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,15 +31,16 @@ type Item struct {
 
 // Report is the JSON export.
 type Report struct {
-	Run    run.Config                `json:"run"`
-	Items  []Item                    `json:"items"`
-	Jobs   map[string]map[string]int `json:"jobs"`
-	Failed []store.Job               `json:"failed_jobs"`
-	Gaps   []store.Gap               `json:"gaps"`
-	People []Person                  `json:"people"`
-	Idents []Identity                `json:"identities"`
-	Format string                    `json:"email_format"`
-	Counts map[string]int            `json:"counts"`
+	Run     run.Config                `json:"run"`
+	Items   []Item                    `json:"items"`
+	Jobs    map[string]map[string]int `json:"jobs"`
+	Failed  []store.Job               `json:"failed_jobs"`
+	Gaps    []store.Gap               `json:"gaps"`
+	People  []Person                  `json:"people"`
+	Idents  []Identity                `json:"identities"`
+	Secrets []Secret                  `json:"secrets"`
+	Format  string                    `json:"email_format"`
+	Counts  map[string]int            `json:"counts"`
 }
 
 // Person is a person with linked emails and accounts, for the people table.
@@ -114,12 +116,17 @@ func buildPeople(s *store.Store) ([]Person, error) {
 		if p.Data["role_class"] == nil {
 			pr.Role = "unknown"
 		}
+		listed := map[int64]bool{}
 		for _, rel := range []string{"same_as", "maybe_same_as", "has_email", "profile"} {
 			ids, err := s.Neighbors(p.ID, rel)
 			if err != nil {
 				return nil, err
 			}
 			for _, id := range ids {
+				if listed[id] {
+					continue
+				}
+				listed[id] = true
 				e, err := s.Entity(id)
 				if err != nil {
 					continue
@@ -197,6 +204,9 @@ func Build(d run.Dir, s *store.Store) (*Report, error) {
 	if rep.Idents, err = buildIdentities(s); err != nil {
 		return nil, err
 	}
+	if rep.Secrets, err = buildSecrets(s, d.Config.IsSeedDomain); err != nil {
+		return nil, err
+	}
 	rep.Format, _ = s.Meta("email_format")
 	return rep, nil
 }
@@ -212,12 +222,22 @@ func Write(d run.Dir, rep *Report) (string, string, error) {
 		return "", "", err
 	}
 	mp := filepath.Join(d.Path, "report.md")
-	f, err := os.Create(mp)
+	f, err := os.OpenFile(mp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640)
 	if err != nil {
 		return "", "", err
 	}
-	defer f.Close()
-	Markdown(f, rep)
+	bw := bufio.NewWriter(f)
+	Markdown(bw, rep)
+	if err := bw.Flush(); err != nil {
+		f.Close()
+		return "", "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", "", err
+	}
+	if err := WriteFindingsCSV(filepath.Join(d.Path, "findings.csv"), rep); err != nil {
+		return jp, mp, err
+	}
 	return jp, mp, nil
 }
 
@@ -312,12 +332,46 @@ func Markdown(w io.Writer, rep *Report) {
 	}
 
 	repos := pick(rep.Items, "repo", -1000)
-	p("\n## Repositories (%d)\n", len(repos))
-	p("| Repo | Fork | Archived | Pushed | Size KB | Language |")
-	p("|---|---|---|---|---|---|")
+	secretsMarkdown(w, rep)
+
+	var collected, mentions []Item
 	for _, it := range repos {
-		p("| %s | %s | %s | %s | %s | %s |", esc(it.Label), s(it.Data, "fork"), s(it.Data, "archived"),
-			s(it.Data, "pushed_at"), s(it.Data, "size_kb"), s(it.Data, "language"))
+		switch collectors.RepoScope(store.Entity{Kind: it.Kind, Platform: it.Platform, Points: it.Points, Data: it.Data}) {
+		case "":
+		case collectors.ScopeMention:
+			mentions = append(mentions, it)
+		default:
+			collected = append(collected, it)
+		}
+	}
+	p("\n## Repositories in scope (%d)\n", len(collected))
+	p("| Repo | Scope | Mirror | Fork | Pushed | Size KB | Recovered commits | Note |")
+	p("|---|---|---|---|---|---|---|---|")
+	sort.SliceStable(collected, func(i, j int) bool {
+		a := collectors.RepoScope(store.Entity{Kind: collected[i].Kind, Platform: collected[i].Platform, Points: collected[i].Points, Data: collected[i].Data})
+		b := collectors.RepoScope(store.Entity{Kind: collected[j].Kind, Platform: collected[j].Platform, Points: collected[j].Points, Data: collected[j].Data})
+		return scopeRank[a] < scopeRank[b]
+	})
+	for _, it := range collected {
+		scope := collectors.RepoScope(store.Entity{Kind: it.Kind, Platform: it.Platform, Points: it.Points, Data: it.Data})
+		p("| %s:%s | %s | %s | %s | %s | %s | %s | %s |", it.Platform, esc(it.Label), scope, s(it.Data, "mirror"), s(it.Data, "fork"),
+			s(it.Data, "pushed_at"), s(it.Data, "size_kb"), s(it.Data, "recovered_commits"), esc(s(it.Data, "skip_reason")))
+	}
+	p("\n## Code elsewhere that mentions company domains (%d repos, not cloned)\n", len(mentions))
+	hits := func(it Item) float64 { v, _ := it.Data["domain_hits"].(float64); return v }
+	sort.SliceStable(mentions, func(i, j int) bool { return hits(mentions[i]) > hits(mentions[j]) })
+	for i, it := range mentions {
+		if i >= 100 {
+			p("- ... %d more in report.json", len(mentions)-100)
+			break
+		}
+		var paths []string
+		for _, ev := range it.Evidence {
+			if ev.Feature == "code_mentions_domain" && len(paths) < 3 {
+				paths = append(paths, "`"+ev.Value[strings.Index(ev.Value, ":")+1:]+"`")
+			}
+		}
+		p("- %s (%s hits): %s", esc(it.Label), s(it.Data, "domain_hits"), strings.Join(paths, ", "))
 	}
 
 	accts := pick(rep.Items, "account", -1000)

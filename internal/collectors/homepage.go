@@ -32,16 +32,28 @@ var (
 
 func (Homepage) Run(ctx context.Context, env *engine.Env, e store.Entity, out *engine.Out) error {
 	fetched := 0
-	for _, p := range homepagePaths {
+	schemes := []string{"https://", "https://www.", "http://"}
+	for i, p := range homepagePaths {
 		var body []byte
 		var pageURL string
-		for _, scheme := range []string{"https://", "https://www.", "http://"} {
+		answered := false // some scheme got an HTTP response
+		for _, scheme := range schemes {
 			u := scheme + e.Key + p
 			r, err := env.HTTP.Get(ctx, u, map[string]string{"Accept": "text/html,*/*"})
+			if err == nil {
+				answered = true
+			}
 			if err == nil && r.Status == 200 {
 				body, pageURL = r.Body, r.URL
+				if i == 0 {
+					schemes = []string{scheme} // the rest of the site lives here
+				}
 				break
 			}
+		}
+		if i == 0 && !answered {
+			out.Gap("domain:"+e.Key, "homepage unreachable over https and http; other paths skipped")
+			return nil
 		}
 		if body == nil {
 			continue
@@ -70,6 +82,8 @@ var reservedGitHub = map[string]bool{
 	"enterprise": true, "team": true, "customer-stories": true, "readme": true, "apps": true, "settings": true,
 	"collections": true, "trending": true, "events": true, "github": false, "notifications": true, "new": true,
 	"search": true, "pulls": true, "issues": true, "codespaces": true, "solutions": true, "resources": true,
+	"stars": true, "partners": true, "orgs": false, "customers": true, "mobile": true, "copilot": true, "education": true,
+	"premium-support": true, "home": true, "dashboard": true, "trust-center": true, "why-github": true,
 }
 
 var reservedSocial = map[string]bool{

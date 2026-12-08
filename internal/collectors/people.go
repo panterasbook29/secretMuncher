@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/panterasbook29/secretMuncher/internal/engine"
@@ -66,6 +67,30 @@ func personForEmail(env *engine.Env, addr string) (int64, error) {
 		return 0, err
 	}
 	return ps[0], nil
+}
+
+// emailOwnerMu makes "find the owner of this address, else create a person and
+// link it" atomic across concurrent jobs, so one address never gets two people.
+var emailOwnerMu sync.Mutex
+
+// ownerOrCreate returns the person who owns addr. If nobody does and create is
+// set, it creates a person from n and links the address. created reports whether
+// the person record was made here.
+func ownerOrCreate(env *engine.Env, out *engine.Out, addr string, n people.Name, create bool, location string) (pid int64, created bool, err error) {
+	emailOwnerMu.Lock()
+	defer emailOwnerMu.Unlock()
+	if pid, err = personForEmail(env, addr); err != nil || pid != 0 || !create {
+		return pid, false, err
+	}
+	existed, err := env.Store.Lookup(KPerson, "", n.Key())
+	if err != nil {
+		return 0, false, err
+	}
+	if pid, err = upsertPerson(out, n, "", location); err != nil {
+		return 0, false, err
+	}
+	_, err = linkEmail(out, pid, addr, nil)
+	return pid, existed == 0, err
 }
 
 // linkEmail creates an email entity and links it to a person (personID may be 0).
@@ -133,6 +158,10 @@ func (GHContributors) Run(ctx context.Context, env *engine.Env, e store.Entity, 
 	if truncated {
 		out.Gap("repo:"+e.Key, "contributor list capped at 500")
 	}
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "too large") {
+		out.Gap("repo:"+e.Key, "GitHub will not list contributors for a repo this large; commit authors come from git_authors")
+		return nil
+	}
 	return err
 }
 
@@ -176,11 +205,25 @@ func gitCmd(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	if allowFileProtocol {
 		fileProto = "always"
 	}
-	base := []string{"-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=" + fileProto, "-c", "credential.helper="}
+	base := []string{"-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=" + fileProto, "-c", "credential.helper=",
+		// A stalled transfer (under 1 KB/s for a minute) fails instead of holding a worker forever.
+		"-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60"}
 	cmd := exec.CommandContext(ctx, "git", append(base, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ASKPASS=true")
+	// GIT_NO_LAZY_FETCH: a partial mirror must never fetch blobs one by one behind our back.
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ASKPASS=true", "GIT_NO_LAZY_FETCH=1")
 	return cmd
+}
+
+// mirrorLocks serializes every job that writes or reads one mirror directory
+// (git_authors, code_mirror, scanners), which the engine may run concurrently.
+var mirrorLocks sync.Map
+
+func lockMirror(dst string) func() {
+	m, _ := mirrorLocks.LoadOrStore(dst, &sync.Mutex{})
+	mu := m.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 // Mirror creates or refreshes a blobless bare clone.
@@ -189,7 +232,11 @@ func Mirror(ctx context.Context, dst, cloneURL string) error {
 	defer cancel()
 	var cmd *exec.Cmd
 	if _, err := os.Stat(filepath.Join(dst, "HEAD")); err == nil {
-		cmd = gitCmd(ctx, dst, "fetch", "--quiet", "--prune", "--filter=blob:none", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
+		args := []string{"fetch", "--quiet", "--prune", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"}
+		if isPartial(ctx, dst) {
+			args = append(args[:3], append([]string{"--filter=blob:none"}, args[3:]...)...) // a full mirror stays full
+		}
+		cmd = gitCmd(ctx, dst, args...)
 	} else {
 		_ = os.RemoveAll(dst) // leftovers of an interrupted clone
 		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
@@ -211,6 +258,7 @@ func (GitAuthors) Run(ctx context.Context, env *engine.Env, e store.Entity, out 
 		return nil
 	}
 	dst := MirrorPath(env, "github", e.Key)
+	defer lockMirror(dst)()
 	if err := Mirror(ctx, dst, CloneBase+e.Key+".git"); err != nil {
 		return err
 	}
@@ -306,14 +354,10 @@ func emitIdentity(env *engine.Env, out *engine.Out, repo store.Entity, src, emai
 	if onDomain {
 		// An address already tied to a person keeps that person (git aliases,
 		// nicknames); otherwise create one from the most used author name.
-		if existing, err := personForEmail(env, email); err != nil {
+		n, ok := people.ParseName(bestName(id.names))
+		var err error
+		if pid, _, err = ownerOrCreate(env, out, email, n, ok, ""); err != nil {
 			return err
-		} else if existing != 0 {
-			pid = existing
-		} else if n, ok := people.ParseName(bestName(id.names)); ok {
-			if pid, err = upsertPerson(out, n, "", ""); err != nil {
-				return err
-			}
 		}
 	}
 	if pid != 0 {
@@ -421,6 +465,13 @@ func EmailFormat(_ context.Context, env *engine.Env) (int, error) {
 			continue
 		}
 		addr := local + "@" + domain
+		if existing, err := s.Lookup(KEmail, "", addr); err != nil {
+			return created, err
+		} else if existing != 0 {
+			if em, err := s.Entity(existing); err == nil && !boolean(em.Data, "generated") {
+				continue // a real address that belongs to someone else (or nobody yet)
+			}
+		}
 		id, isNew, err := s.UpsertEntity(KEmail, "", addr, addr, map[string]any{"generated": true, "pattern": pattern}, p.Depth+1)
 		if err != nil {
 			return created, err

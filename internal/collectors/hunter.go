@@ -42,9 +42,11 @@ func (h Hunter) Run(ctx context.Context, env *engine.Env, e store.Entity, out *e
 		if err != nil {
 			return err
 		}
-		if r.Status != 200 {
-			out.Gap("hunter:"+e.Key, fmt.Sprintf("HTTP %d: %.200s", r.Status, r.Body))
-			return nil
+		switch {
+		case r.Status == 401:
+			return fmt.Errorf("%w: Hunter rejected the API key (HTTP 401)", engine.ErrNotConfigured)
+		case r.Status != 200:
+			return fmt.Errorf("hunter HTTP %d: %.200s", r.Status, r.Body) // retried next run (quota, outage)
 		}
 		var res struct {
 			Data struct {

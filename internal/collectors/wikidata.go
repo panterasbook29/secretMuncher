@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/panterasbook29/secretMuncher/internal/engine"
 	"github.com/panterasbook29/secretMuncher/internal/store"
 )
+
+var reQID = regexp.MustCompile(`^Q\d+$`) // an unlabeled item id, not an alias
 
 // Wikidata looks up the organization whose official website (P856) is a seed
 // domain and reads its social account properties and alternative names.
@@ -97,7 +100,7 @@ func (w Wikidata) Run(ctx context.Context, env *engine.Env, e store.Entity, out 
 			}
 		}
 		for _, a := range append([]string{label}, strings.Split(b["aliases"].Value, "|")...) {
-			if a = strings.TrimSpace(a); a == "" || strings.HasPrefix(a, "Q") {
+			if a = strings.TrimSpace(a); a == "" || reQID.MatchString(a) {
 				continue
 			}
 			id, err := out.Entity(KVariant, "", strings.ToLower(a), a, map[string]any{"source": "wikidata", "weak": len(a) < 5})
