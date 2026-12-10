@@ -19,6 +19,9 @@ type Config struct {
 	Domains []string `json:"domains"`
 	Orgs    []string `json:"orgs,omitempty"` // operator-known code orgs, e.g. github:acme
 	Created string   `json:"created"`
+	// Profile tunes triage for the target, e.g. "training" for companies that
+	// publish lab, course and CTF material (see report.ProfileTraining).
+	Profile string `json:"profile,omitempty"`
 }
 
 // Dir is an opened run directory.
@@ -56,6 +59,32 @@ func (c Config) IsSeedDomain(host string) bool {
 		}
 	}
 	return false
+}
+
+// Profiles accepted by --profile ("" is the default).
+var Profiles = []string{"training"}
+
+// CheckProfile rejects unknown profiles.
+func CheckProfile(p string) error {
+	if p == "" {
+		return nil
+	}
+	for _, k := range Profiles {
+		if p == k {
+			return nil
+		}
+	}
+	return fmt.Errorf("--profile %q: want one of %s", p, strings.Join(Profiles, ", "))
+}
+
+// Save rewrites run.json (for settings changed after init, like the profile).
+func (d Dir) Save() error {
+	b, _ := json.MarshalIndent(d.Config, "", "  ")
+	tmp := filepath.Join(d.Path, "run.json.tmp")
+	if err := os.WriteFile(tmp, b, 0o640); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(d.Path, "run.json"))
 }
 
 // Create makes a new run directory. It refuses to overwrite an existing run.

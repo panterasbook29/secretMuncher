@@ -57,6 +57,11 @@ type Env struct {
 // instead of burning retry attempts.
 var ErrNotConfigured = errors.New("not configured")
 
+// ErrOverBudget means a run-wide limit (clones, disk) stopped the job. It is
+// handled like ErrNotConfigured, so raising the limit and running again picks
+// the job up.
+var ErrOverBudget = errors.New("over budget")
+
 // Finalizer runs when a round schedules no work. It derives new entities from the
 // whole graph (for example email addresses from an inferred format) and returns
 // how many it created; the engine keeps looping while finalizers create entities.
@@ -109,7 +114,7 @@ func (o *Out) Edge(src, dst int64, rel string) error { return o.env.Store.AddEdg
 
 // Gap records a coverage gap.
 func (o *Out) Gap(subject, reason string) {
-	if err := o.env.Store.AddGap(o.collector, subject, reason); err != nil {
+	if err := o.env.Store.AddJobGap(o.collector, o.parent.ID, subject, reason); err != nil {
 		o.env.Log.Error("record gap", "err", err)
 	}
 	o.env.Log.Warn("gap", "collector", o.collector, "subject", subject, "reason", reason)
@@ -250,6 +255,10 @@ func (en *Engine) one(ctx context.Context, t task) {
 		en.Env.Log.Error("start job", "err", err)
 		return
 	}
+	// Gaps describe the latest run of a job only.
+	if err := s.ClearJobGaps(name, t.e.ID, t.e.Key); err != nil {
+		en.Env.Log.Error("clear gaps", "err", err)
+	}
 	out := &Out{env: en.Env, collector: name, parent: t.e}
 	err := func() (err error) {
 		defer func() {
@@ -261,15 +270,19 @@ func (en *Engine) one(ctx context.Context, t task) {
 	}()
 	subject := t.e.Kind + ":" + t.e.Platform + ":" + t.e.Key
 	state, msg := "done", ""
-	_ = s.ResolveJobGaps(name, subject) // keep only the latest outcome
+	_ = s.ResolveJobGaps(name, subject) // gaps recorded before they had an entity_id
 	switch {
 	case err == nil:
 		en.Env.Log.Debug("job done", "collector", name, "entity", t.e.Key, "new", out.New)
-	case errors.Is(err, ErrNotConfigured):
+	case errors.Is(err, ErrNotConfigured), errors.Is(err, ErrOverBudget):
 		state, msg = "skipped", err.Error()
 		en.skipped.Store(fmt.Sprint(name, "|", t.e.ID), true)
-		_ = s.AddGap(name, subject, store.JobGapPrefix+err.Error())
-		en.Env.Log.Warn("collector not configured", "collector", name, "reason", err)
+		_ = s.AddJobGap(name, t.e.ID, subject, "skipped: "+err.Error())
+		if errors.Is(err, ErrOverBudget) {
+			en.Env.Log.Debug("over budget", "collector", name, "entity", subject, "reason", err)
+		} else {
+			en.Env.Log.Warn("collector not configured", "collector", name, "reason", err)
+		}
 	case ctx.Err() != nil:
 		// Interrupted, not failed: do not spend an attempt or record a gap.
 		if err := s.AbortJob(name, t.e.ID); err != nil {
@@ -279,7 +292,7 @@ func (en *Engine) one(ctx context.Context, t task) {
 	default:
 		state, msg = "error", err.Error()
 		en.skipped.Store(fmt.Sprint(name, "|", t.e.ID), true) // retry on the next invocation, not the next round
-		_ = s.AddGap(name, subject, store.JobGapPrefix+err.Error())
+		_ = s.AddJobGap(name, t.e.ID, subject, store.JobGapPrefix+err.Error())
 		en.Env.Log.Warn("job failed", "collector", name, "entity", subject, "err", err)
 	}
 	if err := s.FinishJob(name, t.e.ID, state, msg); err != nil {

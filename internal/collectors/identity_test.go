@@ -222,3 +222,198 @@ func TestIdentityResolution(t *testing.T) {
 		t.Errorf("resolve not idempotent: %d %v", n, err)
 	}
 }
+
+func TestEmployerAcronym(t *testing.T) {
+	base := EmployerInput{Company: "Stone Ridge Information Security", Domains: []string{"stoneridgeinfosec.com"}, Orgs: map[string]bool{}}
+	for _, c := range []struct {
+		field             string
+		bio, corroborated bool
+		ours, other       bool
+	}{
+		{"SRIS", false, true, true, false},   // acronym + independent tie
+		{"SRIS", false, false, false, false}, // acronym alone: neutral, not "other"
+		{"Ethical Hacker / InternAdmin-SRIS", true, true, true, false},
+		{"SRIS SOC class grad", true, true, false, false}, // student, not staff
+		{"stoneridgeinfosec", false, false, true, false},  // domain label is strong
+		{"Globex", false, true, false, true},
+		{"Pentester", true, true, false, false}, // a bio without a company token is not "other"
+	} {
+		in := base
+		in.Field, in.Bio, in.Corroborated = c.field, c.bio, c.corroborated
+		if o, x := EmployerOf(in); o != c.ours || x != c.other {
+			t.Errorf("EmployerOf(%q bio=%v corr=%v) = %v,%v want %v,%v", c.field, c.bio, c.corroborated, o, x, c.ours, c.other)
+		}
+	}
+}
+
+func TestSharedRepoLinks(t *testing.T) {
+	env := testEnv(t)
+	s := env.Store
+	pid, _, _ := s.UpsertEntity(KPerson, "", "jane doe", "Jane Doe", nil, 1)
+	eid, _, _ := s.UpsertEntity(KEmail, "", "jane@acme.com", "jane@acme.com", map[string]any{"commits": map[string]any{"acme/app": 5, "acme/lib": 2}}, 1)
+	_ = s.AddEdge(pid, eid, "has_email")
+	add := func(login string, repos ...string) int64 {
+		aid, _, _ := s.UpsertEntity(KAccount, "github", login, login, map[string]any{"exists": true, "gh_type": "User"}, 2)
+		for _, r := range repos {
+			_ = s.AddEvidence(store.Evidence{EntityID: aid, Collector: "gh_contributors", Feature: "contributor_to_company_repo", Value: r, Points: 3})
+		}
+		_ = s.AddMatch(store.Match{PersonID: pid, AccountID: aid, Collector: "test", Feature: "name_exact", Value: "Jane Doe", Points: MNameRare})
+		return aid
+	}
+	coworker := add("jd-hacks", "acme/app", "acme/lib") // works where jane@ committed
+	namesake := add("janedoe", "acme/app")              // one shared repo is not enough
+	owner := add("jdoe-dev")
+	// jdoe-dev owns a non-fork repo with jane@ commits; a fork would not count.
+	for key, fork := range map[string]bool{"jdoe-dev/tool": false, "janedoe/fork": true} {
+		rid, _, _ := s.UpsertEntity(KRepo, "github", key, key, map[string]any{"fork": fork}, 2)
+		_ = s.AddEvidence(store.Evidence{EntityID: rid, Collector: "gh_commit_email", Feature: "employee_commit_with_company_email", Value: "jane@acme.com", Points: 2})
+	}
+	n, err := SharedRepoLinks(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("%d new links, want 2", n)
+	}
+	for aid, want := range map[int64]float64{coworker: 8, namesake: 2, owner: 8} {
+		ms, _ := s.Matches(pid, aid)
+		if got, _ := PairScore(ms); got != want {
+			t.Errorf("account %d: pair score %v, want %v", aid, got, want)
+		}
+	}
+	if n, _ := SharedRepoLinks(context.Background(), env); n != 0 {
+		t.Errorf("second pass changed %d, want 0 (idempotent)", n)
+	}
+}
+
+func TestOrgPromotion(t *testing.T) {
+	env := testEnv(t)
+	s := env.Store
+	org := func(login string) int64 {
+		id, _, _ := s.UpsertEntity(KOrg, "github", login, login, map[string]any{"gh_type": "Organization"}, 1)
+		_ = s.AddEvidence(store.Evidence{EntityID: id, Collector: "gh_org_search", Feature: "search_hit", Value: "acme", Points: 0})
+		return id
+	}
+	repo := func(key string, fork bool, email string) {
+		id, _, _ := s.UpsertEntity(KRepo, "github", key, key, map[string]any{"fork": fork}, 2)
+		_ = s.AddEvidence(store.Evidence{EntityID: id, Collector: "gh_commit_email", Feature: "employee_commit_with_company_email", Value: email, Points: 2})
+	}
+	email := func(addr string, data map[string]any) { _, _, _ = s.UpsertEntity(KEmail, "", addr, addr, data, 1) }
+	email("jane@acme.com", nil)
+	email("info@acme.com", map[string]any{"role_address": true})
+	email("j.doe@acme.com", map[string]any{"generated": true})
+
+	team := org("acme-soc")        // non-fork repo with a real address: promoted
+	forks := org("acme-forks")     // only a fork: not promoted
+	roles := org("acme-community") // only a role mailbox and a guessed address: not promoted
+	repo("acme-soc/triage", false, "jane@acme.com")
+	repo("acme-soc/other", false, "jane@acme.com")
+	repo("acme-forks/app", true, "jane@acme.com")
+	repo("acme-community/site", false, "info@acme.com")
+	repo("acme-community/x", false, "j.doe@acme.com")
+
+	n, err := OrgPromotion(context.Background(), env)
+	if err != nil || n != 1 {
+		t.Fatalf("promoted %d (%v), want 1", n, err)
+	}
+	for id, want := range map[int64]float64{team: engine.Probable, forks: 0, roles: 0} {
+		if e, _ := s.Entity(id); e.Points != want {
+			t.Errorf("%s: %v points, want %v", e.Key, e.Points, want)
+		}
+	}
+	if n, _ := OrgPromotion(context.Background(), env); n != 0 {
+		t.Errorf("second pass promoted %d, want 0", n)
+	}
+}
+
+// Copies (re-uploads of a mirrored repo) never link accounts or promote orgs,
+// and a common name needs both shared-repo signals for same_as.
+func TestSharedReposIgnoreCopies(t *testing.T) {
+	env := testEnv(t)
+	s := env.Store
+	pid, _, _ := s.UpsertEntity(KPerson, "", "john smith", "John Smith", nil, 1)
+	eid, _, _ := s.UpsertEntity(KEmail, "", "jsmith@acme.com", "jsmith@acme.com", nil, 1)
+	_ = s.AddEdge(pid, eid, "has_email")
+	repo := func(key string, data map[string]any) {
+		data["fork"] = false
+		id, _, _ := s.UpsertEntity(KRepo, "github", key, key, data, 2)
+		_ = s.AddEvidence(store.Evidence{EntityID: id, Collector: "gh_commit_email", Feature: "employee_commit_with_company_email", Value: "jsmith@acme.com", Points: 2})
+	}
+	repo("acme/tool", map[string]any{"scope": ScopeCompany, "mirror": "full", "work_shas": map[string]any{"s1": true}})
+	repo("jsmith-dev/tool", map[string]any{"work_shas": map[string]any{"s1": true}}) // re-upload, not yet marked
+	repo("acme-class/tool", map[string]any{"copy_of": "acme/tool"})
+	repo("jsmith2/own", map[string]any{"work_shas": map[string]any{"s9": true}}) // own work
+	acct := func(login string, common bool) int64 {
+		aid, _, _ := s.UpsertEntity(KAccount, "github", login, login, map[string]any{"exists": true, "gh_type": "User"}, 2)
+		pts := float64(MNameRare)
+		if common {
+			pts = MNameCommon
+		}
+		_ = s.AddMatch(store.Match{PersonID: pid, AccountID: aid, Collector: "gh_name_search", Feature: "name_exact", Value: "John Smith", Points: pts})
+		return aid
+	}
+	reupload := acct("jsmith-dev", false)
+	commonOwn := acct("jsmith2", true)
+	if _, err := SharedRepoLinks(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
+	for aid, want := range map[int64]float64{reupload: 2, commonOwn: 1 + MSharedRepos - 1} {
+		ms, _ := s.Matches(pid, aid)
+		if got, _ := PairScore(ms); got != want {
+			t.Errorf("account %d: %v, want %v", aid, got, want)
+		}
+	}
+	oid, _, _ := s.UpsertEntity(KOrg, "github", "acme-class", "acme-class", map[string]any{"gh_type": "Organization"}, 1)
+	_ = s.AddEvidence(store.Evidence{EntityID: oid, Collector: "gh_org_search", Feature: "search_hit", Value: "acme", Points: 0})
+	if n, _ := OrgPromotion(context.Background(), env); n != 0 {
+		t.Errorf("org promoted by a copy")
+	}
+}
+
+// The copy test has a direction: a third party's re-upload never makes the
+// original a copy, whichever was mirrored first; a re-upload of a company repo
+// is a copy even when its commit list was capped.
+func TestCopyDirection(t *testing.T) {
+	env := testEnv(t)
+	s := env.Store
+	repo := func(key string, data map[string]any) store.Entity {
+		id, _, _ := s.UpsertEntity(KRepo, "github", key, key, data, 2)
+		e, _ := s.Entity(id)
+		return e
+	}
+	shas := map[string]any{"s1": true, "s2": true}
+	orig := repo("jsmith/tool", map[string]any{"scope": ScopeWorkEmail, "mirror": "full", "work_shas": shas})
+	reup := repo("someone/tool", map[string]any{"scope": ScopeWorkEmail, "mirror": "full", "work_shas": shas})
+	marked := repo("other/tool", map[string]any{"scope": ScopeWorkEmail, "mirror": "skipped", "copy_of": "jsmith/tool"})
+	repo("acme/labs", map[string]any{"scope": ScopeCompany, "mirror": "full", "work_shas": map[string]any{"c1": true, "c2": true}})
+	capped := repo("acme-class/labs", map[string]any{"scope": ScopeWorkEmail, "work_shas": map[string]any{"c1": true}, "work_shas_capped": true})
+	// A fork is never the original of its parent.
+	team := repo("acme-soc/hunting", map[string]any{"scope": ScopeWorkEmail, "work_shas": map[string]any{"h1": true}})
+	repo("jdoe/hunting", map[string]any{"scope": ScopeEmployee, "fork": true, "work_shas": map[string]any{"h1": true}})
+	// Two employee repos never make each other copies.
+	empA := repo("jdoe/tool2", map[string]any{"scope": ScopeEmployee, "work_shas": map[string]any{"e1": true}})
+	empB := repo("asmith/tool2", map[string]any{"scope": ScopeEmployee, "work_shas": map[string]any{"e1": true}})
+	// Same rank: the repo created later on GitHub is the copy.
+	older := repo("acme-team/labs2", map[string]any{"scope": ScopeWorkEmail, "created_at": "2021-03-01T00:00:00Z", "work_shas": map[string]any{"l1": true}})
+	newer := repo("acme-class/labs2", map[string]any{"scope": ScopeWorkEmail, "created_at": "2025-09-01T00:00:00Z", "work_shas": map[string]any{"l1": true}})
+	for _, c := range []struct {
+		e    store.Entity
+		want bool
+	}{{orig, false}, {reup, false}, {marked, false}, {capped, true}, {team, false}, {empA, false}, {empB, false}, {older, false}, {newer, true}} {
+		if got, err := isCopyRepo(s, c.e); err != nil || got != c.want {
+			t.Errorf("%s: copy %v (%v), want %v", c.e.Key, got, err, c.want)
+		}
+	}
+}
+
+func TestBestNameSkipsPlaceholders(t *testing.T) {
+	if got := bestName(map[string]int{"Your Name": 40, "Jane Doe": 2}); got != "Jane Doe" {
+		t.Errorf("bestName = %q, want the real name", got)
+	}
+	if got := bestName(map[string]int{"Your Name": 3}); got != "Your Name" {
+		t.Errorf("bestName with only a placeholder = %q", got)
+	}
+	if got := bestName(map[string]int{"jdoe": 1, "Jane Doe": 5}); got != "Jane Doe" {
+		t.Errorf("bestName = %q, want the most used", got)
+	}
+}

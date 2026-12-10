@@ -10,6 +10,7 @@ import (
 
 	"github.com/panterasbook29/secretMuncher/internal/engine"
 	"github.com/panterasbook29/secretMuncher/internal/names"
+	"github.com/panterasbook29/secretMuncher/internal/people"
 	"github.com/panterasbook29/secretMuncher/internal/store"
 )
 
@@ -214,13 +215,4 @@ func extractLinks(env *engine.Env, out *engine.Out, pageURL, body string) error 
 	return nil
 }
 
-var roleLocals = map[string]bool{
-	"info": true, "contact": true, "sales": true, "support": true, "help": true, "security": true, "privacy": true,
-	"press": true, "media": true, "careers": true, "jobs": true, "hr": true, "admin": true, "webmaster": true,
-	"hello": true, "legal": true, "abuse": true, "noreply": true, "no-reply": true, "marketing": true, "billing": true,
-}
-
-func isRoleAddress(addr string) bool {
-	local, _, _ := strings.Cut(addr, "@")
-	return roleLocals[local]
-}
+func isRoleAddress(addr string) bool { return people.IsRoleAddress(addr) }

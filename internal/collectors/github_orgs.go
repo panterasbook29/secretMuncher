@@ -100,6 +100,7 @@ func (GHOwnerProfile) Accepts(_ *engine.Env, e store.Entity) bool {
 }
 
 type ghProfile struct {
+	ID          int64  `json:"id"`
 	Login       string `json:"login"`
 	Type        string `json:"type"`
 	Name        string `json:"name"`

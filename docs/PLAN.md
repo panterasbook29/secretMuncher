@@ -239,7 +239,7 @@ muncher report    runs/acme --xlsx --html
 | D2 | Stages 2–3 people: GitHub org people and commit authors, hoardd, SearXNG LinkedIn dorks, Hunter, email format | Person list for a past engagement matches or beats the manual workflow |
 | D3 | Stage 4 identity resolution: GitHub (social_accounts, fullname, exact author-email), GPG UIDs, Gravatar, GitLab and HF by username, match scoring (done; npm and PyPI moved to D5) | Resolves known employee accounts from past engagements |
 | D4 | Stages 5–6: mirrors, gists, force-push and deleted history, code search, gitleaks + TruffleHog, dedupe, CSV (done; Kingfisher, Actions logs, BigQuery and xlsx moved to D5) | Finds every repo and finding from past manual runs |
-| D5 | Bottom-up loop (commit authors, GH Archive), other forges, self-hosted forges, packages | Measurable recall gain |
+| D5 | Run-wide clone and disk limits, sliced code and commit search, false-positive triage (per-location context, rule families, noise and drop outcomes), private-repo, copy-repo and mention-noise handling, shared-repo identity links (done); bottom-up loop (commit authors, GH Archive), other forges, self-hosted forges, packages, Kingfisher, Actions logs, BigQuery, xlsx | Measurable recall gain |
 | A1 | AI dig agent + triage + guardrails (reads the same run DB) | Finds accounts or repos D0–D5 missed, zero canary violations |
 | A2 | Validation, MA/Finding drafts | Validation log shows identity-only calls from the engagement egress IP |
 

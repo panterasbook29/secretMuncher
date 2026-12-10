@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -263,9 +264,12 @@ func MirrorFull(ctx context.Context, dst, cloneURL string, pulls bool, defaultBr
 	// Point HEAD at the remote default branch so HEAD-based checks work.
 	head := ""
 	if b, err := gitCmd(ctx, dst, "ls-remote", "--symref", "origin", "HEAD").Output(); err == nil {
+		// Only the "ref: <target>\tHEAD" line: a non-bare source also lists
+		// refs/remotes/origin/HEAD, which must not win.
 		for _, l := range strings.Split(string(b), "\n") {
-			if f := strings.Fields(strings.TrimPrefix(l, "ref: ")); strings.HasPrefix(l, "ref: ") && len(f) > 0 {
+			if f := strings.Fields(strings.TrimPrefix(l, "ref: ")); strings.HasPrefix(l, "ref: ") && len(f) == 2 && f[1] == "HEAD" {
 				head = f[0]
+				break
 			}
 		}
 	}
@@ -274,6 +278,83 @@ func MirrorFull(ctx context.Context, dst, cloneURL string, pulls bool, defaultBr
 	}
 	if head != "" && strings.HasPrefix(head, "refs/heads/") {
 		_ = git(dst, "symbolic-ref", "HEAD", head)
+	}
+	return nil
+}
+
+// MentionConfigPath matches config and credential file paths: a code-search
+// hit in one makes the repo a lead (report), and such paths are recorded
+// first (GHCodeSearch).
+var MentionConfigPath = regexp.MustCompile(`(?i)\.(tf|tfvars|env|ini|cfg|conf|bru|properties|npmrc|pypirc|netrc|gitconfig|pgpass|htpasswd|s3cfg|kdbx|ovpn|rdp|pem|key|pfx|p12|sql|bak|dump)$|(^|/)\.(env|npmrc|pypirc|netrc|gitconfig|git-credentials|pgpass|s3cfg|dockercfg)|(^|/)(deploy|config|settings|staging|prod|production|secrets?|credentials?|appsettings|application|values|vault|wp-config)[^/]*\.(json|ya?ml|toml|php|py|xml)$|docker-compose|(^|/)\.ssh/|(^|/)id_(rsa|ed25519)`)
+
+// workCopyOf returns the repos that make mirroring e (a work_email repo)
+// redundant: for every company-address commit commit search found in e (data
+// work_shas), another repo that commit search also found it in and that is
+// already fully mirrored. "" when a commit is in no mirrored repo, when the
+// recorded commits were capped (work_shas_capped), or when none were recorded
+// (older runs). Only finished mirrors count: one that is pending may still
+// fail, and then nothing would hold the commit.
+func workCopyOf(st *store.Store, e store.Entity) (string, error) {
+	shas, _ := e.Data["work_shas"].(map[string]any)
+	if len(shas) == 0 || boolean(e.Data, "work_shas_capped") {
+		return "", nil
+	}
+	repos, err := st.Entities(KRepo)
+	if err != nil {
+		return "", err
+	}
+	var full []store.Entity
+	for _, r := range repos {
+		if r.ID != e.ID && str(r.Data, "mirror") == "full" && !boolean(r.Data, "private") && r.Data["exists"] != false {
+			if rs, _ := r.Data["work_shas"].(map[string]any); len(rs) > 0 {
+				full = append(full, r)
+			}
+		}
+	}
+	sort.Slice(full, func(a, b int) bool { return full[a].ID < full[b].ID })
+	by := map[string]bool{}
+	for sha := range shas {
+		found := ""
+		for _, r := range full {
+			if rs, _ := r.Data["work_shas"].(map[string]any); rs[sha] != nil {
+				found = r.Key
+				break
+			}
+		}
+		if found == "" {
+			return "", nil // a commit no mirrored repo holds
+		}
+		by[found] = true
+	}
+	return strings.Join(sortedSet(by), ", "), nil
+}
+
+func sortedSet(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// requeueCopies re-queues the mirror jobs of repos skipped as copies of key,
+// once key itself is no longer mirrored (e.g. a re-mirror after a scope change
+// was skipped).
+func requeueCopies(st *store.Store, key string) error {
+	repos, err := st.Entities(KRepo)
+	if err != nil {
+		return err
+	}
+	for _, r := range repos {
+		for _, k := range strings.Split(str(r.Data, "copy_of"), ", ") {
+			if k == key && str(r.Data, "mirror") == "skipped" {
+				if err := st.ResetJobs(r.ID, mirrorJobs...); err != nil {
+					return err
+				}
+				break
+			}
+		}
 	}
 	return nil
 }
@@ -310,6 +391,83 @@ func FetchCommit(ctx context.Context, dir, sha string) error {
 	return nil
 }
 
+// Run-wide mirror budget. Company repos only count against the disk budget,
+// so other scopes cannot crowd them out. A repo over budget is skipped with a
+// gap and retried on the next run, so raising a limit picks it up.
+type mirrorBudget struct {
+	MaxMirrors    int     // full mirrors of non-company repos
+	MaxThirdParty int     // of those, repos found only by work-email commits
+	MaxKB         float64 // total size of all mirrors
+}
+
+func envInt(name string, def int) int {
+	if n, err := strconv.Atoi(keys.Get(name)); err == nil && n > 0 {
+		return n
+	}
+	return def
+}
+
+func budgetFromEnv() mirrorBudget {
+	return mirrorBudget{
+		MaxMirrors:    envInt("MUNCHER_MAX_MIRRORS", 1000),
+		MaxThirdParty: envInt("MUNCHER_MAX_THIRD_PARTY", 200),
+		MaxKB:         float64(envInt("MUNCHER_MAX_TOTAL_GB", 100)) * 1024 * 1024,
+	}
+}
+
+var (
+	budgetMu sync.Mutex
+	// inFlight are mirrors started but not yet recorded, counted against the
+	// budget so parallel workers cannot overshoot it.
+	inFlight = map[int64]struct {
+		scope string
+		kb    float64
+	}{}
+)
+
+// reserveMirror checks the budget for a new mirror of e and reserves room for
+// it. The returned func releases the reservation once the mirror is recorded.
+func reserveMirror(s *store.Store, e store.Entity, scope string, kb float64) (func(), error) {
+	if str(e.Data, "mirror_path") != "" {
+		return func() {}, nil // already mirrored: updating it costs nothing new
+	}
+	b := budgetFromEnv()
+	budgetMu.Lock()
+	defer budgetMu.Unlock()
+	count, total, err := s.MirrorStats()
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range inFlight {
+		count[f.scope]++
+		total += f.kb
+	}
+	// Company repos and their wikis are limited only by disk.
+	others := 0
+	for sc, n := range count {
+		if sc != ScopeCompany && sc != ScopeWiki {
+			others += n
+		}
+	}
+	switch {
+	case total+kb > b.MaxKB:
+		return nil, fmt.Errorf("%w: mirrors would pass MUNCHER_MAX_TOTAL_GB (%.0f GB)", engine.ErrOverBudget, b.MaxKB/1024/1024)
+	case scope != ScopeCompany && scope != ScopeWiki && others >= b.MaxMirrors:
+		return nil, fmt.Errorf("%w: %d non-company mirrors reached MUNCHER_MAX_MIRRORS", engine.ErrOverBudget, others)
+	case scope == ScopeWorkEmail && count[ScopeWorkEmail] >= b.MaxThirdParty:
+		return nil, fmt.Errorf("%w: %d work-email-commit repos reached MUNCHER_MAX_THIRD_PARTY", engine.ErrOverBudget, count[ScopeWorkEmail])
+	}
+	inFlight[e.ID] = struct {
+		scope string
+		kb    float64
+	}{scope, kb}
+	return func() {
+		budgetMu.Lock()
+		delete(inFlight, e.ID)
+		budgetMu.Unlock()
+	}, nil
+}
+
 func maxRepoKB() float64 {
 	mb := 1024.0
 	if v, err := strconv.ParseFloat(keys.Get("MUNCHER_MAX_REPO_MB"), 64); err == nil && v > 0 {
@@ -340,10 +498,14 @@ func (CodeMirror) Run(ctx context.Context, env *engine.Env, e store.Entity, out 
 	// mirrored_scope is recorded on every exit, skips included, so a later
 	// scope change re-queues this job (rescope). The scope itself is never
 	// written here: it may have been raised while this job ran.
-	data := map[string]any{"mirrored_scope": scope}
-	save := func() error {
-		scopeMu.Lock()
-		defer scopeMu.Unlock()
+	// skip_reason and copy_of start as null (json_patch removes them), so an
+	// earlier skip never outlives this run's outcome.
+	data := map[string]any{"mirrored_scope": scope, "skip_reason": nil, "copy_of": nil}
+	// neverMirrored: no repo can be a copy of this one (copy_of names full
+	// mirrors only), so there are no copies to re-queue.
+	neverMirrored := false
+	// saveLocked writes data; the caller holds scopeMu.
+	saveLocked := func() error {
 		cur, err := env.Store.Entity(e.ID)
 		if err != nil {
 			return err
@@ -356,8 +518,18 @@ func (CodeMirror) Run(ctx context.Context, env *engine.Env, e store.Entity, out 
 				return err
 			}
 		}
-		_, err = out.Entity(KRepo, e.Platform, e.Key, "", data)
-		return err
+		if _, err = out.Entity(KRepo, e.Platform, e.Key, "", data); err != nil {
+			return err
+		}
+		if data["mirror"] != "full" && !neverMirrored {
+			return requeueCopies(env.Store, e.Key)
+		}
+		return nil
+	}
+	save := func() error {
+		scopeMu.Lock()
+		defer scopeMu.Unlock()
+		return saveLocked()
 	}
 	if e.Platform == "github" && scope != ScopeWiki {
 		var r struct {
@@ -366,6 +538,9 @@ func (CodeMirror) Run(ctx context.Context, env *engine.Env, e store.Entity, out 
 			DefaultBranch string  `json:"default_branch"`
 			Archived      bool    `json:"archived"`
 			HasWiki       bool    `json:"has_wiki"`
+			Private       bool    `json:"private"`
+			Visibility    string  `json:"visibility"`
+			CreatedAt     string  `json:"created_at"`
 			Parent        *struct {
 				FullName      string `json:"full_name"`
 				DefaultBranch string `json:"default_branch"`
@@ -378,6 +553,15 @@ func (CodeMirror) Run(ctx context.Context, env *engine.Env, e store.Entity, out 
 			return err
 		}
 		data["size_kb"], data["fork"], data["default_branch"], data["archived"], data["has_wiki"] = r.Size, r.Fork, r.DefaultBranch, r.Archived, r.HasWiki
+		if r.CreatedAt != "" {
+			data["created_at"] = r.CreatedAt
+		}
+		if r.Private || (r.Visibility != "" && r.Visibility != "public") {
+			// Readable only with the operator's token: not public exposure,
+			// and never cloned.
+			data["private"], data["mirror"], data["skip_reason"] = true, "skipped", "private repository (visible only to the scanning token)"
+			return save()
+		}
 		if r.Size > maxRepoKB() {
 			data["mirror"] = "skipped"
 			out.Gap(subject, fmt.Sprintf("not mirrored: %.0f MB is over MUNCHER_MAX_REPO_MB", r.Size/1024))
@@ -399,10 +583,55 @@ func (CodeMirror) Run(ctx context.Context, env *engine.Env, e store.Entity, out 
 			}
 		}
 	}
+	if boolean(e.Data, "private") {
+		data["mirror"], data["skip_reason"] = "skipped", "private repository (visible only to the scanning token)"
+		return save()
+	}
 	if scope == ScopeWorkEmail && boolean(data, "fork") {
 		data["mirror"], data["skip_reason"] = "skipped", "fork (commit search lists every fork holding a commit; the upstream is scanned)"
 		return save()
 	}
+	if scope == ScopeWorkEmail {
+		// Decide on the current commits and write the decision under the
+		// lock GHCommitEmail holds while it adds commits, so a commit that
+		// lands meanwhile either is seen here or re-queues this job.
+		skipped, err := func() (bool, error) {
+			scopeMu.Lock()
+			defer scopeMu.Unlock()
+			cur, err := env.Store.Entity(e.ID)
+			if err != nil {
+				return false, err
+			}
+			by, err := workCopyOf(env.Store, cur)
+			if err != nil || by == "" {
+				return false, err
+			}
+			data["mirror"], data["copy_of"] = "skipped", by
+			data["skip_reason"] = "copy: every company-address commit found here is already mirrored in " + by
+			return true, saveLocked()
+		}()
+		if err != nil || skipped {
+			return err
+		}
+	}
+	kb, _ := data["size_kb"].(float64)
+	if kb == 0 {
+		kb, _ = e.Data["size_kb"].(float64)
+	}
+	release, err := reserveMirror(env.Store, e, scope, kb)
+	if errors.Is(err, engine.ErrOverBudget) {
+		// Record this outcome so an earlier copy note does not outlive it.
+		data["mirror"], data["skip_reason"] = "skipped", err.Error()
+		// reserveMirror refuses only a repo without a mirror_path.
+		neverMirrored = true
+		if serr := save(); serr != nil {
+			return serr
+		}
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
 	dst := MirrorPath(env, e.Platform, e.Key)
 	defer lockMirror(dst)()
 	if err := MirrorFull(ctx, dst, cloneURL(e), scope == ScopeCompany, str(data, "default_branch")); errors.Is(err, ErrRepoGone) {
@@ -552,7 +781,7 @@ func (s Scanner) Run(ctx context.Context, env *engine.Env, e store.Entity, out *
 		isNew, err := env.Store.AddFinding(store.Finding{
 			RepoID: e.ID, Scanner: f.Scanner, Rule: f.Rule, SecretHash: scan.Hash(f.Secret), Secret: f.Secret,
 			File: f.File, Commit: f.Commit, Author: f.Author, Email: f.Email, Date: f.Date, Line: f.Line, Match: f.Match,
-			OnBranch: -1, InHead: -1,
+			OnBranch: -1, InHead: -1, Extra: findingExtra(f),
 		})
 		if err != nil {
 			return err
@@ -635,12 +864,29 @@ const maxContextPerSecret = 3
 
 // locateFindings fills in, for this repo's findings: whether the commit is on a
 // branch (or only reachable from PR or recovered refs), whether the secret is
-// still in the file at HEAD, and a context file with the surrounding lines.
+// still in the file at HEAD, a context file with the surrounding lines, and the
+// triage context (captureCtx). Private keys that captureCtx rescues from behind
+// a swallowed BEGIN marker are located in a second pass.
 func locateFindings(ctx context.Context, env *engine.Env, e store.Entity) error {
-	fs, err := env.Store.Findings(e.ID)
-	if err != nil {
-		return err
+	for pass := 0; pass < 2; pass++ {
+		fs, err := env.Store.Findings(e.ID)
+		if err != nil {
+			return err
+		}
+		if err := locateBranches(ctx, env, e, fs); err != nil {
+			return err
+		}
+		added, err := captureCtx(ctx, env, e, fs)
+		if err != nil || added == 0 {
+			return err
+		}
 	}
+	return nil
+}
+
+// locateBranches sets on_branch, in_head and the context file of the findings
+// not located yet (on_branch -1).
+func locateBranches(ctx context.Context, env *engine.Env, e store.Entity, fs []store.Finding) error {
 	dir := str(e.Data, "mirror_path")
 	written, err := env.Store.ContextCounts()
 	if err != nil {
@@ -692,6 +938,15 @@ func locateFindings(ctx context.Context, env *engine.Env, e store.Entity) error 
 		}
 	}
 	return nil
+}
+
+// findingExtra keeps scanner details the triage rules use.
+func findingExtra(f scan.Finding) string {
+	if f.Decoder == "" && f.RawV2 == "" {
+		return ""
+	}
+	b, _ := json.Marshal(map[string]string{"decoder": f.Decoder, "raw_v2": f.RawV2})
+	return string(b)
 }
 
 // maxBlobBytes bounds how much of one file is read for HEAD checks and context.
@@ -790,57 +1045,85 @@ func (GHCodeSearch) Accepts(_ *engine.Env, e store.Entity) bool {
 	return e.Kind == KDomain && isSeed(e)
 }
 
-// codeSearchPages caps one query (GitHub returns at most 1000 results).
-const codeSearchPages = 10
+// GitHub only indexes files under 384 KB, so code search slices by size
+// (the size: qualifier, in bytes) over that range.
+const codeSearchMaxSize = 384 * 1024
+
+// codeSearchBudget caps the requests one domain's code search may spend
+// (search allows 10 a minute, so the default is about 15 minutes).
+func codeSearchBudget() int { return envInt("MUNCHER_CODE_SEARCH_REQUESTS", 150) }
 
 func (GHCodeSearch) Run(ctx context.Context, env *engine.Env, e store.Entity, out *engine.Out) error {
 	if !env.GitHub.Authenticated() {
 		return fmt.Errorf("%w: GitHub code search needs a token", engine.ErrNotConfigured)
 	}
-	type hit struct{ paths []string }
+	subject := "domain:" + e.Key
+	type hit struct {
+		paths   []string
+		private bool
+	}
 	hits := map[string]*hit{}
-	total := 0
+	seen := map[string]bool{}
 	read := 0
-	q := `"` + e.Key + `"`
-	truncated, err := env.GitHub.Paginate(ctx, "/search/code?per_page=100&q="+github.Q(q), codeSearchPages, func(p github.Page) error {
-		total = p.Total
-		if p.Incomplete {
-			out.Gap("domain:"+e.Key, "code search returned incomplete_results")
-		}
-		for _, raw := range p.Items {
-			var it struct {
-				Path       string `json:"path"`
-				Repository struct {
-					FullName string `json:"full_name"`
-					Fork     bool   `json:"fork"`
-				} `json:"repository"`
+	res, err := slicedSearch{
+		Path: "/search/code", Query: `"` + e.Key + `"`, Slice: sizeSlice,
+		Lo: 0, Hi: codeSearchMaxSize, Budget: codeSearchBudget(),
+		Page: func(p github.Page) error {
+			for _, raw := range p.Items {
+				var it struct {
+					Path       string `json:"path"`
+					Repository struct {
+						FullName string `json:"full_name"`
+						Private  bool   `json:"private"`
+					} `json:"repository"`
+				}
+				if err := json.Unmarshal(raw, &it); err != nil {
+					return err
+				}
+				k := strings.ToLower(it.Repository.FullName)
+				if seen[k+"\x00"+it.Path] {
+					continue
+				}
+				seen[k+"\x00"+it.Path] = true
+				read++
+				if hits[k] == nil {
+					hits[k] = &hit{}
+				}
+				hits[k].paths = append(hits[k].paths, it.Path)
+				hits[k].private = hits[k].private || it.Repository.Private
 			}
-			if err := json.Unmarshal(raw, &it); err != nil {
-				return err
-			}
-			read++
-			k := strings.ToLower(it.Repository.FullName)
-			if hits[k] == nil {
-				hits[k] = &hit{}
-			}
-			hits[k].paths = append(hits[k].paths, it.Path)
-		}
-		return nil
-	})
+			return nil
+		},
+	}.Run(ctx, env.GitHub)
 	if err != nil {
 		return err
 	}
-	if (truncated || total > read) && total > 0 {
-		out.Gap("domain:"+e.Key, fmt.Sprintf("code search read %d of %d hits (GitHub caps a query at 1000)", read, total))
+	total := res.Total
+	if res.OutOfFunds {
+		out.Gap(subject, fmt.Sprintf("code search stopped at the budget of %d requests (MUNCHER_CODE_SEARCH_REQUESTS)", codeSearchBudget()))
+	}
+	if res.Incomplete {
+		out.Gap(subject, "code search returned incomplete_results (GitHub timed out on part of the index)")
+	}
+	if read < total {
+		out.Gap(subject, fmt.Sprintf("code search read %d of about %d hits", read, total))
 	}
 	for full, h := range hits {
-		id, err := out.Entity(KRepo, "github", full, full, map[string]any{"domain_hits": len(h.paths)})
+		data := map[string]any{"domain_hits": len(h.paths)}
+		if h.private {
+			data["private"] = true // seen only because the token can read it
+		}
+		id, err := out.Entity(KRepo, "github", full, full, data)
 		if err != nil {
 			return err
 		}
 		if err := setScope(env, out, id, ScopeMention); err != nil {
 			return err
 		}
+		// Config-looking paths first, so the cap never hides the lead.
+		sort.SliceStable(h.paths, func(a, b int) bool {
+			return MentionConfigPath.MatchString(h.paths[a]) && !MentionConfigPath.MatchString(h.paths[b])
+		})
 		for i, p := range h.paths {
 			if i >= 20 {
 				break
@@ -850,6 +1133,6 @@ func (GHCodeSearch) Run(ctx context.Context, env *engine.Env, e store.Entity, ou
 			}
 		}
 	}
-	env.Log.Info("code search", "domain", e.Key, "hits", total, "repos", len(hits))
+	env.Log.Info("code search", "domain", e.Key, "hits", total, "read", read, "repos", len(hits), "requests", res.Requests)
 	return nil
 }

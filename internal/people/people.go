@@ -36,8 +36,29 @@ var reNameTail = regexp.MustCompile(`\s+(?:[-–—]|@|at)\s+`)
 
 var reParen = regexp.MustCompile(`\([^)]*\)|\[[^]]*\]`)
 
+// placeholderNames are git user.name values copied from setup guides: they
+// name no one, and parsing them would merge different people into one.
+var placeholderNames = map[string]bool{"your name": true, "full name": true, "first last": true, "firstname lastname": true,
+	"first name": true, "last name": true, "name surname": true, "user name": true, "your full name": true}
+
+// IsPlaceholderName reports a setup-guide git name such as "Your Name" or
+// "Your Real Name".
+func IsPlaceholderName(full string) bool {
+	ws := strings.Fields(strings.ToLower(names.Fold(full)))
+	for i := range ws {
+		ws[i] = strings.Trim(ws[i], ".'\"")
+	}
+	return len(ws) > 0 && (placeholderNames[strings.Join(ws, " ")] || placeholderFirst[ws[0]] ||
+		(len(ws) > 1 && placeholderNames[ws[0]+" "+ws[len(ws)-1]]))
+}
+
+// placeholderFirst are first words no real name starts with ("Your Real
+// Name", "Your Name Here", "Firstname Lastname").
+var placeholderFirst = map[string]bool{"your": true, "yourname": true, "firstname": true}
+
 // ParseName extracts first and last name. It rejects handles and single words
-// ("jdoe", "build-bot") because those cannot be turned into email candidates.
+// ("jdoe", "build-bot") because those cannot be turned into email candidates,
+// and setup-guide placeholders ("Your Name").
 func ParseName(full string) (Name, bool) {
 	full = strings.TrimSpace(reParen.ReplaceAllString(full, " "))
 	full = strings.NewReplacer("’", "'", "‘", "'").Replace(full)
@@ -58,7 +79,8 @@ func ParseName(full string) (Name, bool) {
 		}
 		ws = append(ws, w)
 	}
-	if len(ws) < 2 || len(ws) > 5 || notFirstNames[ws[0]] {
+	if len(ws) < 2 || len(ws) > 5 || notFirstNames[ws[0]] || placeholderFirst[ws[0]] ||
+		placeholderNames[strings.Join(ws, " ")] || placeholderNames[ws[0]+" "+ws[len(ws)-1]] {
 		return Name{}, false
 	}
 	first, last := ws[0], ws[len(ws)-1]
@@ -217,4 +239,51 @@ func NoreplyLogin(email string) (string, bool) {
 		return "", false
 	}
 	return strings.ToLower(m[1]), true
+}
+
+// roleLocals are local parts of shared mailboxes, not people.
+var roleLocals = map[string]bool{}
+
+func init() {
+	for _, l := range strings.Fields(`info contact sales support help security privacy press media careers jobs hr admin
+		webmaster hello legal abuse noreply no-reply marketing billing consulting training events team office enquiries
+		inquiries partners partnership partnerships community newsletter social soc pentest bounty vdp accounts finance it
+		ops orders service services customerservice customer feedback registration sponsors info-sec ir incident recruiting
+		talent investors pr compliance dpo gdpr postmaster hostmaster helpdesk servicedesk notifications alerts donotreply
+		do-not-reply mailer-daemon`) {
+		roleLocals[l] = true
+	}
+}
+
+// IsRoleAddress reports a shared mailbox (info@, it-support@, customer.service@):
+// the local part without a +tag is a role word, or every [-_.] token is one.
+func IsRoleAddress(addr string) bool {
+	local, _, ok := strings.Cut(strings.ToLower(strings.TrimSpace(addr)), "@")
+	if !ok || local == "" {
+		return false
+	}
+	local, _, _ = strings.Cut(local, "+")
+	if roleLocals[local] {
+		return true
+	}
+	toks := strings.FieldsFunc(local, func(r rune) bool { return r == '-' || r == '_' || r == '.' })
+	if len(toks) == 0 {
+		return false
+	}
+	for _, t := range toks {
+		if !roleLocals[t] {
+			return false
+		}
+	}
+	return true
+}
+
+// reUnroutableHost matches email hosts that are placeholders or machine-local
+// names, not mail domains.
+var reUnroutableHost = regexp.MustCompile(`(?i)^(example\.(com|org|net)|localhost(\.localdomain)?|[^.]+|.*\.(local|localdomain|lan|internal|intranet|corp|private|home|home\.arpa|invalid|test|example))$`)
+
+// IsUnroutableHost reports a placeholder or machine-local email host
+// (you@example.com, dev@laptop.local, root@kali).
+func IsUnroutableHost(host string) bool {
+	return reUnroutableHost.MatchString(strings.TrimSpace(host))
 }

@@ -37,6 +37,8 @@ type Finding struct {
 	Date    string
 	Line    int
 	Match   string
+	Decoder string // TruffleHog: PLAIN, BASE64, UTF16, ESCAPED_UNICODE
+	RawV2   string // TruffleHog: detector-specific full value (e.g. SQLServer password)
 }
 
 // Hash is the dedupe key of a secret value.
@@ -168,6 +170,9 @@ func ParseGitleaks(b []byte) ([]Finding, error) {
 	}
 	out := make([]Finding, 0, len(rs))
 	for _, r := range rs {
+		if r.RuleID == "hashicorp-tf-password" {
+			r.Secret = unquote(r.Secret) // the rule's secret group keeps the HCL quotes
+		}
 		if strings.TrimSpace(r.Secret) == "" {
 			continue
 		}
@@ -175,6 +180,16 @@ func ParseGitleaks(b []byte) ([]Finding, error) {
 			Author: r.Author, Email: strings.ToLower(r.Email), Date: r.Date, Line: r.StartLine, Match: clip(r.Match)})
 	}
 	return out, nil
+}
+
+// Unquote strips one pair of matching surrounding quotes.
+func Unquote(s string) string { return unquote(s) }
+
+func unquote(s string) string {
+	if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
+		return s[1 : len(s)-1]
+	}
+	return s
 }
 
 // Trufflehog scans a local git repo without verifying anything.
@@ -204,6 +219,7 @@ func ParseTrufflehog(b []byte) ([]Finding, error) {
 		}
 		var r struct {
 			DetectorName   string
+			DecoderName    string
 			Raw            string
 			RawV2          string
 			SourceMetadata struct {
@@ -231,7 +247,7 @@ func ParseTrufflehog(b []byte) ([]Finding, error) {
 		g := r.SourceMetadata.Data.Git
 		name, email := splitAuthor(g.Email)
 		out = append(out, Finding{Scanner: "trufflehog", Rule: r.DetectorName, Secret: secret, File: g.File, Commit: g.Commit,
-			Author: name, Email: email, Date: g.Timestamp, Line: g.Line})
+			Author: name, Email: email, Date: g.Timestamp, Line: g.Line, Decoder: r.DecoderName, RawV2: r.RawV2})
 	}
 	return out, sc.Err()
 }

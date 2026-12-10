@@ -8,11 +8,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/panterasbook29/secretMuncher/internal/collectors"
 	"github.com/panterasbook29/secretMuncher/internal/engine"
+	"github.com/panterasbook29/secretMuncher/internal/names"
 	"github.com/panterasbook29/secretMuncher/internal/run"
 	"github.com/panterasbook29/secretMuncher/internal/store"
 )
@@ -41,6 +44,22 @@ type Report struct {
 	Secrets []Secret                  `json:"secrets"`
 	Format  string                    `json:"email_format"`
 	Counts  map[string]int            `json:"counts"`
+	// Mentions classifies code-search repos (key -> MentionLead, a noise
+	// class, or "" for unclassified).
+	Mentions map[string]string `json:"mention_classes,omitempty"`
+	// Training counts secret locations in lab, course and CTF material
+	// (whatever the profile), for the --profile training hint.
+	Training TrainingCount `json:"training_material"`
+	// PrivateDropped counts private repos left out because their owner is
+	// not tied to the company.
+	PrivateDropped int `json:"private_repos_dropped"`
+}
+
+// TrainingCount is how much of the secret output is training material.
+type TrainingCount struct {
+	Locations int `json:"locations"`
+	Of        int `json:"of"`
+	Repos     int `json:"repos"`
 }
 
 // Person is a person with linked emails and accounts, for the people table.
@@ -182,7 +201,9 @@ func Build(d run.Dir, s *store.Store) (*Report, error) {
 		if e.Kind == "person" {
 			continue // exported in the People section with their links
 		}
-		if e.Kind != "host" { // hosts are numerous and have only CT evidence
+		// Hosts are numerous and have only CT evidence, except internal
+		// hosts seen in git identities.
+		if e.Kind != "host" || e.Data["internal"] == true {
 			if it.Evidence, err = s.Evidence(e.ID); err != nil {
 				return nil, err
 			}
@@ -201,12 +222,19 @@ func Build(d run.Dir, s *store.Store) (*Report, error) {
 	if rep.People, err = buildPeople(s); err != nil {
 		return nil, err
 	}
+	tied := tiedOwners(s, rep.Items)
+	rep.Items = dropPrivate(rep, tied)
+	rep.Mentions = classifyMentions(rep.Items, tied)
 	if rep.Idents, err = buildIdentities(s); err != nil {
 		return nil, err
 	}
-	if rep.Secrets, err = buildSecrets(s, d.Config.IsSeedDomain); err != nil {
+	created, _ := time.Parse(time.RFC3339, d.Config.Created)
+	var st secretStats
+	if rep.Secrets, st, err = buildSecrets(s, rankOpts{Seed: d.Config.IsSeedDomain, RunCreated: created, Profile: d.Config.Profile,
+		Company: companyTokens(d.Config, rep.Items)}); err != nil {
 		return nil, err
 	}
+	rep.Training = TrainingCount{Locations: st.Training, Of: st.Locations, Repos: len(st.TrainingRepos)}
 	rep.Format, _ = s.Meta("email_format")
 	return rep, nil
 }
@@ -274,6 +302,191 @@ func s(m map[string]any, k string) string {
 	return ""
 }
 
+// companyTokens are the words of the company name, the seed domain labels and
+// the logins of orgs tied to the company (see Signals.CompanyTokens).
+func companyTokens(c run.Config, items []Item) []string {
+	out := names.Words(c.Company)
+	for _, d := range c.SeedDomains() {
+		out = append(out, names.DomainLabel(d))
+	}
+	for _, it := range items {
+		if it.Kind == "org" && it.Points >= engine.Probable {
+			out = append(out, it.Key)
+		}
+	}
+	return out
+}
+
+// classifyMentions runs MentionNoise over the code-search repos of a run.
+// Owners count as tied to the company when they are scored accounts or orgs,
+// have identity matches, or are orgs found by the company-name search. Owning
+// a repo with company-address commits is not enough: re-uploaders own those.
+func classifyMentions(items []Item, tiedOwner map[string]bool) map[string]string {
+	var repos []mentionRepo
+	for _, it := range items {
+		if it.Kind != "repo" || s(it.Data, "scope") != collectors.ScopeMention || s(it.Data, "private") == "true" {
+			continue
+		}
+		r := mentionRepo{Key: it.Key}
+		for _, e := range it.Evidence {
+			if e.Feature == "code_mentions_domain" {
+				_, p, _ := strings.Cut(e.Value, ":")
+				r.Paths = append(r.Paths, p)
+			}
+		}
+		repos = append(repos, r)
+	}
+	return MentionNoise(repos, func(owner string) bool { return tiedOwner[strings.ToLower(owner)] })
+}
+
+// tiedOwners are the lowercase logins tied to the company: scored accounts
+// and orgs, orgs found by the company-name search, and accounts with identity
+// matches. Owning a repo with company-address commits is not enough:
+// re-uploaders own those.
+func tiedOwners(st *store.Store, items []Item) map[string]bool {
+	tiedOwner := map[string]bool{}
+	for _, it := range items {
+		switch it.Kind {
+		case "account", "org":
+			if it.Points > 0 {
+				tiedOwner[strings.ToLower(it.Key)] = true
+			}
+			for _, e := range it.Evidence {
+				if e.Feature == "search_hit" {
+					tiedOwner[strings.ToLower(it.Key)] = true
+				}
+			}
+		}
+	}
+	if ms, err := st.Matches(0, 0); err == nil {
+		for _, m := range ms {
+			if a, err := st.Entity(m.AccountID); err == nil {
+				tiedOwner[strings.ToLower(a.Key)] = true
+			}
+		}
+	}
+	return tiedOwner
+}
+
+// dropPrivate removes private repos (seen only because the scanning token can
+// read them) whose owner is not tied to the company: they may belong to the
+// operator's own organization and must not reach a customer report. Tied
+// ones stay, listed in their own section.
+func dropPrivate(rep *Report, tied map[string]bool) []Item {
+	out := rep.Items[:0]
+	for _, it := range rep.Items {
+		if it.Kind == "repo" && s(it.Data, "private") == "true" {
+			owner, _, _ := strings.Cut(strings.ToLower(it.Key), "/")
+			if !tied[owner] {
+				rep.PrivateDropped++
+				rep.Counts["repo"]--
+				continue
+			}
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// companyMailLogins are logins used as a git name by a commit address on a
+// domain tied to the company: a footprint domain, or one whose name holds a
+// company token ("acme-labs.com" for Acme). Such an author is not a drive-by
+// even with one contribution. An unrelated employer's domain is no tie.
+func companyMailLogins(rep *Report) map[string]bool {
+	footprint := map[string]bool{}
+	for _, it := range rep.Items {
+		if it.Kind == "domain" {
+			footprint[strings.ToLower(it.Key)] = true
+		}
+	}
+	// Strong tokens (the joined company name, seed-domain labels, promoted
+	// org logins; never a lone generic word such as "security" or "labs")
+	// may sit inside a label; a seed-domain label may also be a whole
+	// hyphen-separated part of one ("acme-labs.com" for acme.com).
+	var toks []string
+	part := map[string]bool{}
+	for _, v := range names.CompanyVariants(rep.Run.Company, rep.Run.SeedDomains()) {
+		if v.Slug && !v.Weak {
+			toks = append(toks, strings.ToLower(v.Value))
+		}
+	}
+	for _, d := range rep.Run.SeedDomains() {
+		// A label of three letters or fewer ("ups", "hp") is also an
+		// ordinary word part ("start-ups", "hp-tuners").
+		if l := strings.ToLower(names.DomainLabel(d)); len(l) >= 4 {
+			part[l] = true
+		}
+	}
+	for _, it := range rep.Items {
+		if it.Kind == "org" && it.Points >= engine.Probable && len(it.Key) >= 5 {
+			toks = append(toks, strings.ToLower(it.Key))
+		}
+	}
+	tied := func(dom string) bool {
+		if rep.Run.IsSeedDomain(dom) || footprint[dom] || footprint[names.Registrable(dom)] {
+			return true
+		}
+		label := strings.ToLower(names.DomainLabel(dom))
+		for _, t := range toks {
+			if strings.Contains(label, t) {
+				return true
+			}
+		}
+		for _, p := range strings.Split(label, "-") {
+			if part[p] {
+				return true
+			}
+		}
+		return false
+	}
+	out := map[string]bool{}
+	for _, it := range rep.Items {
+		if it.Kind != "email" || s(it.Data, "placeholder") == "true" {
+			continue
+		}
+		_, dom, _ := strings.Cut(strings.ToLower(it.Key), "@")
+		if dom == "" || strings.HasSuffix(dom, ".noreply.github.com") || !tied(dom) {
+			continue
+		}
+		if ns, ok := it.Data["git_names"].([]any); ok {
+			for _, n := range ns {
+				if v, ok := n.(string); ok {
+					out[strings.ToLower(v)] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+// driveBy reports an account whose only scored evidence is a single
+// contribution to a company repo, unless its name looks like a bot, a service
+// or the project itself (those are leads). The label says only that: whether
+// it was an outside pull request or a direct push is not known here.
+func driveBy(it Item) bool {
+	if reService.MatchString(it.Key) {
+		return false
+	}
+	for _, e := range it.Evidence {
+		if e.Points > 0 && e.Feature != "contributor_to_company_repo" {
+			return false
+		}
+		if e.Feature == "contributor_to_company_repo" && strings.Contains(strings.ToLower(e.Value), "/"+strings.ToLower(it.Key)) {
+			return false // the account is named like the repo it contributes to
+		}
+	}
+	total := 0.0
+	if c, ok := it.Data["contributions"].(map[string]any); ok {
+		for _, v := range c {
+			n, _ := v.(float64)
+			total += n
+		}
+	}
+	return total > 0 && total <= 1
+}
+
+var reService = regexp.MustCompile(`(?i)(bot|ci|deploy|build|release|automation|svc|service)([-_]|$)`)
+
 func esc(v string) string { return strings.ReplaceAll(strings.ReplaceAll(v, "|", `\|`), "\n", " ") }
 
 // Markdown renders the human report.
@@ -334,8 +547,12 @@ func Markdown(w io.Writer, rep *Report) {
 	repos := pick(rep.Items, "repo", -1000)
 	secretsMarkdown(w, rep)
 
-	var collected, mentions []Item
+	var collected, mentions, private []Item
 	for _, it := range repos {
+		if s(it.Data, "private") == "true" {
+			private = append(private, it)
+			continue
+		}
 		switch collectors.RepoScope(store.Entity{Kind: it.Kind, Platform: it.Platform, Points: it.Points, Data: it.Data}) {
 		case "":
 		case collectors.ScopeMention:
@@ -357,33 +574,101 @@ func Markdown(w io.Writer, rep *Report) {
 		p("| %s:%s | %s | %s | %s | %s | %s | %s | %s |", it.Platform, esc(it.Label), scope, s(it.Data, "mirror"), s(it.Data, "fork"),
 			s(it.Data, "pushed_at"), s(it.Data, "size_kb"), s(it.Data, "recovered_commits"), esc(s(it.Data, "skip_reason")))
 	}
-	p("\n## Code elsewhere that mentions company domains (%d repos, not cloned)\n", len(mentions))
-	hits := func(it Item) float64 { v, _ := it.Data["domain_hits"].(float64); return v }
-	sort.SliceStable(mentions, func(i, j int) bool { return hits(mentions[i]) > hits(mentions[j]) })
-	for i, it := range mentions {
-		if i >= 100 {
-			p("- ... %d more in report.json", len(mentions)-100)
-			break
+	if len(private) > 0 || rep.PrivateDropped > 0 {
+		p("\n## Private repositories (%d, not cloned)\n", len(private))
+		p("Visible only because the scanning token can read them: not public exposure. Owners are tied to the company.")
+		if rep.PrivateDropped > 0 {
+			p("%d other private repos, whose owners are not tied to the company, are left out of this report entirely.", rep.PrivateDropped)
 		}
-		var paths []string
-		for _, ev := range it.Evidence {
-			if ev.Feature == "code_mentions_domain" && len(paths) < 3 {
-				paths = append(paths, "`"+ev.Value[strings.Index(ev.Value, ":")+1:]+"`")
-			}
+		p("")
+		for _, it := range private {
+			p("- %s (%s)", esc(it.Label), s(it.Data, "scope"))
 		}
-		p("- %s (%s hits): %s", esc(it.Label), s(it.Data, "domain_hits"), strings.Join(paths, ", "))
 	}
 
-	accts := pick(rep.Items, "account", -1000)
+	byClass := map[string][]Item{}
+	for _, it := range mentions {
+		byClass[rep.Mentions[it.Key]] = append(byClass[rep.Mentions[it.Key]], it)
+	}
+	leads, plain := byClass[MentionLead], byClass[MentionPlain]
+	p("\n## Code elsewhere that mentions company domains (%d repos, not cloned)\n", len(mentions))
+	if n := len(mentions) - len(leads) - len(plain); n > 0 {
+		var parts []string
+		for _, c := range []string{MentionFeed, MentionDetect, MentionVendor, MentionCopy, MentionList, MentionBlog} {
+			if len(byClass[c]) > 0 {
+				parts = append(parts, fmt.Sprintf("%d %s", len(byClass[c]), c))
+			}
+		}
+		p("%d are hidden as noise (%s); they are in report.json under mention_classes.\n", n, strings.Join(parts, ", "))
+	}
+	hits := func(it Item) float64 { v, _ := it.Data["domain_hits"].(float64); return v }
+	for _, group := range []struct {
+		title string
+		items []Item
+	}{{"Leads (owner tied to the company, or config files)", leads}, {"Other mentions", plain}} {
+		if len(group.items) == 0 {
+			continue
+		}
+		p("**%s (%d)**\n", group.title, len(group.items))
+		sort.SliceStable(group.items, func(i, j int) bool { return hits(group.items[i]) > hits(group.items[j]) })
+		for i, it := range group.items {
+			if i >= 50 {
+				p("- ... %d more in report.json", len(group.items)-50)
+				break
+			}
+			var paths []string
+			for _, ev := range it.Evidence {
+				if ev.Feature == "code_mentions_domain" && len(paths) < 3 {
+					paths = append(paths, "`"+ev.Value[strings.Index(ev.Value, ":")+1:]+"`")
+				}
+			}
+			p("- %s (%s hits): %s", esc(it.Label), s(it.Data, "domain_hits"), strings.Join(paths, ", "))
+		}
+		p("")
+	}
+
+	orgMail := companyMailLogins(rep)
+	var accts, gone []Item
+	byID := map[string]Item{}
+	for _, it := range pick(rep.Items, "account", -1000) {
+		if s(it.Data, "exists") == "false" {
+			gone = append(gone, it)
+			continue
+		}
+		if id := s(it.Data, "gh_id"); id != "" && id != "0" {
+			byID[id] = it
+		}
+		accts = append(accts, it)
+	}
 	p("\n## Accounts (%d)\n", len(accts))
 	p("| Platform | Account | Tier | Evidence |")
 	p("|---|---|---|---|")
 	for _, it := range accts {
-		p("| %s | %s | %s | %s |", it.Platform, esc(it.Label), it.Tier, esc(topEvidence(it, 3)))
+		tier := it.Tier
+		if driveBy(it) && !orgMail[strings.ToLower(it.Key)] {
+			tier += " (one contribution only)"
+		}
+		p("| %s | %s | %s | %s |", it.Platform, esc(it.Label), tier, esc(topEvidence(it, 3)))
+	}
+	if len(gone) > 0 {
+		var ls []string
+		for _, it := range gone {
+			l := it.Platform + ":" + it.Label
+			if now, ok := byID[s(it.Data, "gh_id")]; ok && s(it.Data, "gh_id") != "" {
+				l += " (renamed to " + now.Label + ")"
+			}
+			ls = append(ls, l)
+		}
+		p("\nDeleted or renamed accounts, not scored (their commits still count): %s", esc(strings.Join(ls, ", ")))
 	}
 
 	var emails, others []Item
+	placeholders := 0
 	for _, it := range pick(rep.Items, "email", -1000) {
+		if s(it.Data, "placeholder") == "true" {
+			placeholders++ // you@example.com, root@kali: not an address
+			continue
+		}
 		if dom := it.Key[strings.LastIndex(it.Key, "@")+1:]; rep.Run.IsSeedDomain(dom) {
 			emails = append(emails, it)
 		} else {
@@ -402,6 +687,29 @@ func Markdown(w io.Writer, rep *Report) {
 		p("- %s%s", it.Key, role)
 	}
 	p("\n%d other addresses (commit authors on company repos, personal emails) are in report.json.", len(others))
+	if placeholders > 0 {
+		p("%d placeholder or machine-local git identities (you@example.com, root@localhost) are left out.", placeholders)
+	}
+	var internal []string
+	for _, it := range pick(rep.Items, "host", -1000) {
+		if s(it.Data, "internal") != "true" {
+			continue
+		}
+		var who []string
+		for _, e := range it.Evidence {
+			if e.Feature == "internal_domain_in_git_identity" && len(who) < 3 {
+				who = append(who, e.Value)
+			}
+		}
+		internal = append(internal, fmt.Sprintf("- `%s` (in %s)", esc(it.Label), esc(strings.Join(who, ", "))))
+	}
+	if len(internal) > 0 {
+		p("\n## Internal hostnames seen in git identities (%d)\n", len(internal))
+		p("Commit author addresses on machine-local hosts that name the company disclose internal domain or host names.\n")
+		for _, l := range internal {
+			p("%s", l)
+		}
+	}
 
 	p("\n## Job boards\n")
 	p("| Board | Tier | Postings | Tech | On-domain hosts |")
@@ -413,7 +721,7 @@ func Markdown(w io.Writer, rep *Report) {
 	var forge []string
 	hosts := 0
 	for _, it := range rep.Items {
-		if it.Kind == "host" {
+		if it.Kind == "host" && s(it.Data, "internal") != "true" {
 			hosts++
 			if s(it.Data, "forge_like") == "true" {
 				forge = append(forge, it.Key)
@@ -452,7 +760,7 @@ func Markdown(w io.Writer, rep *Report) {
 	}
 
 	p("\n## Coverage\n")
-	p("| Collector | Done | Error | Skipped (not configured) | Running |")
+	p("| Collector | Done | Error | Skipped (not configured or over a limit) | Running |")
 	p("|---|---|---|---|---|")
 	var cs []string
 	for c := range rep.Jobs {
@@ -466,7 +774,33 @@ func Markdown(w io.Writer, rep *Report) {
 	if len(rep.Gaps) == 0 {
 		p("None recorded.")
 	}
+	// Gaps with the same cause (e.g. hundreds of repos over the mirror
+	// budget) are listed once, with a count and a few examples.
+	type group struct {
+		collector, reason string
+		subjects          []string
+	}
+	var groups []*group
+	byCause := map[string]*group{}
 	for _, g := range rep.Gaps {
-		p("- **%s** %s: %s", g.Collector, esc(g.Subject), esc(g.Reason))
+		k := g.Collector + "\x00" + g.Reason
+		if byCause[k] == nil {
+			byCause[k] = &group{collector: g.Collector, reason: g.Reason}
+			groups = append(groups, byCause[k])
+		}
+		byCause[k].subjects = append(byCause[k].subjects, g.Subject)
+	}
+	for _, g := range groups {
+		if len(g.subjects) <= 3 {
+			for _, sub := range g.subjects {
+				p("- **%s** %s: %s", g.collector, esc(sub), esc(g.reason))
+			}
+			continue
+		}
+		ex := make([]string, 3)
+		for i := range ex {
+			ex[i] = esc(g.subjects[i])
+		}
+		p("- **%s** %d subjects (e.g. %s): %s", g.collector, len(g.subjects), strings.Join(ex, ", "), esc(g.reason))
 	}
 }

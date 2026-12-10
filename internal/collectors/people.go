@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +83,9 @@ func ownerOrCreate(env *engine.Env, out *engine.Out, addr string, n people.Name,
 	if pid, err = personForEmail(env, addr); err != nil || pid != 0 || !create {
 		return pid, false, err
 	}
+	if people.IsRoleAddress(addr) {
+		return 0, false, nil // a shared mailbox never becomes a person
+	}
 	existed, err := env.Store.Lookup(KPerson, "", n.Key())
 	if err != nil {
 		return 0, false, err
@@ -93,9 +97,16 @@ func ownerOrCreate(env *engine.Env, out *engine.Out, addr string, n people.Name,
 	return pid, existed == 0, err
 }
 
-// linkEmail creates an email entity and links it to a person (personID may be 0).
+// linkEmail creates an email entity and links it to a person (personID may be
+// 0). Role addresses (info@, consulting@, ...) are flagged and never linked.
 func linkEmail(out *engine.Out, personID int64, addr string, data map[string]any) (int64, error) {
 	addr = strings.ToLower(strings.TrimSpace(addr))
+	if people.IsRoleAddress(addr) {
+		if data == nil {
+			data = map[string]any{}
+		}
+		data["role_address"], personID = true, 0
+	}
 	id, err := out.Entity(KEmail, "", addr, addr, data)
 	if err != nil || personID == 0 {
 		return id, err
@@ -315,11 +326,14 @@ func (GitAuthors) Run(ctx context.Context, env *engine.Env, e store.Entity, out 
 	return nil
 }
 
+// bestName is the most used name, preferring any real name over a
+// setup-guide placeholder ("Your Name") however often that was used.
 func bestName(m map[string]int) string {
-	best, n := "", -1
+	best, n, bestPh := "", -1, true
 	for k, v := range m {
-		if v > n || (v == n && len(k) > len(best)) {
-			best, n = k, v
+		ph := people.IsPlaceholderName(k)
+		if (bestPh && !ph) || (ph == bestPh && (v > n || (v == n && len(k) > len(best)))) {
+			best, n, bestPh = k, v, ph
 		}
 	}
 	return best
@@ -328,6 +342,13 @@ func bestName(m map[string]int) string {
 func emitIdentity(env *engine.Env, out *engine.Out, repo store.Entity, src, email string, id *identity) error {
 	stats := map[string]any{"commits": map[string]any{repo.Key: id.commits}, "git_names": keysOf(id.names)}
 	if login, ok := people.NoreplyLogin(email); ok {
+		// <id>+<login>@users.noreply.github.com carries the account's numeric
+		// id, which survives renames: it ties a deleted login to its new name.
+		if id, _, ok := strings.Cut(strings.ToLower(email), "+"); ok {
+			if n, err := strconv.ParseInt(id, 10, 64); err == nil {
+				stats["gh_id"] = n
+			}
+		}
 		aid, err := out.Entity(KAccount, "github", login, login, stats)
 		if err != nil {
 			return err
@@ -349,9 +370,17 @@ func emitIdentity(env *engine.Env, out *engine.Out, repo store.Entity, src, emai
 		return out.Edge(aid, repo.ID, "contributed")
 	}
 	stats["first_commit"], stats["last_commit"] = id.first, id.last
-	onDomain := env.Run.Config.IsSeedDomain(names.Host(email))
+	host := names.Host(email)
+	onDomain := env.Run.Config.IsSeedDomain(host)
+	if !onDomain && (people.IsUnroutableHost(host) || people.IsPlaceholderName(bestName(id.names))) {
+		return emitMachineIdentity(env, out, repo, src, email, host, stats)
+	}
+	role := onDomain && people.IsRoleAddress(email)
+	if role {
+		stats["role_address"] = true // a shared mailbox, not a person
+	}
 	var pid int64
-	if onDomain {
+	if onDomain && !role {
 		// An address already tied to a person keeps that person (git aliases,
 		// nicknames); otherwise create one from the most used author name.
 		n, ok := people.ParseName(bestName(id.names))
@@ -373,6 +402,60 @@ func emitIdentity(env *engine.Env, out *engine.Out, repo store.Entity, src, emai
 		return out.Evidence(eid, "commit_email_on_company_domain", repo.Key, PtsCommitCompanyEmail, src)
 	}
 	return out.Evidence(eid, "commit_author_on_company_repo", repo.Key, PtsContributor-1, src)
+}
+
+// emitMachineIdentity records a commit author whose address is a placeholder
+// or machine-local name (you@example.com, dev@laptop.local, root@kali). It is
+// worth nothing as an address, except when the host names the company
+// (jdoe@corp.acme.local): that discloses the internal domain, a recon lead.
+func emitMachineIdentity(env *engine.Env, out *engine.Out, repo store.Entity, src, email, host string, stats map[string]any) error {
+	if internalCompanyHost(env, host) {
+		stats["internal_domain"] = true
+		eid, err := linkEmail(out, 0, email, stats)
+		if err != nil {
+			return err
+		}
+		hid, err := out.Entity(KHost, "", strings.ToLower(host), host, map[string]any{"internal": true})
+		if err != nil {
+			return err
+		}
+		if err := out.Evidence(hid, "internal_domain_in_git_identity", email, 0, src); err != nil {
+			return err
+		}
+		return out.Evidence(eid, "commit_author_on_company_repo", repo.Key, PtsContributor-1, src)
+	}
+	stats["placeholder"] = true
+	eid, err := linkEmail(out, 0, email, stats)
+	if err != nil {
+		return err
+	}
+	return out.Evidence(eid, "commit_author_on_company_repo", repo.Key, 0, src)
+}
+
+// internalCompanyHost reports a machine-local host with a label (not the
+// last) equal to a seed-domain label or a strong company name variant.
+func internalCompanyHost(env *engine.Env, host string) bool {
+	labels := strings.Split(strings.ToLower(host), ".")
+	if len(labels) < 2 {
+		return false
+	}
+	want := map[string]bool{}
+	for _, d := range env.Run.Config.SeedDomains() {
+		if l, _, ok := strings.Cut(d, "."); ok {
+			want[l] = true
+		}
+	}
+	for _, v := range names.CompanyVariants(env.Run.Config.Company, env.Run.Config.SeedDomains()) {
+		if v.Slug && !v.Weak {
+			want[strings.ToLower(v.Value)] = true
+		}
+	}
+	for _, l := range labels[:len(labels)-1] {
+		if want[l] {
+			return true
+		}
+	}
+	return false
 }
 
 func keysOf(m map[string]int) []string {

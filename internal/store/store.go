@@ -74,7 +74,35 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// migrate brings databases from older versions up to the current schema.
+func migrate(db *sql.DB) error {
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('gap') WHERE name='entity_id'`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		if _, err := db.Exec(`ALTER TABLE gap ADD COLUMN entity_id INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	for _, col := range []string{"ctx", "extra"} {
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('finding') WHERE name=?`, col).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec(`ALTER TABLE finding ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Close closes the database.
@@ -166,11 +194,26 @@ func (s *Store) ResolveJobGaps(collector, subject string) error {
 	return err
 }
 
-// AddGap records a coverage gap.
+// AddGap records a coverage gap that no job owns.
 func (s *Store) AddGap(collector, subject, reason string) error {
+	return s.AddJobGap(collector, 0, subject, reason)
+}
+
+// AddJobGap records a coverage gap found by the job (collector, entityID).
+func (s *Store) AddJobGap(collector string, entityID int64, subject, reason string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`INSERT INTO gap(collector,subject,reason,at) VALUES(?,?,?,?)`, collector, subject, reason, now())
+	_, err := s.db.Exec(`INSERT INTO gap(collector,subject,reason,at,entity_id) VALUES(?,?,?,?,?)`, collector, subject, reason, now(), entityID)
+	return err
+}
+
+// ClearJobGaps deletes the gaps a job recorded last time it ran. Gaps from
+// before gaps had an entity_id are matched by a subject ending in ":"+key.
+func (s *Store) ClearJobGaps(collector string, entityID int64, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM gap WHERE collector=? AND (entity_id=? OR (entity_id=0 AND substr(subject, -length(?)-1) = ':' || ?))`,
+		collector, entityID, key, key)
 	return err
 }
 

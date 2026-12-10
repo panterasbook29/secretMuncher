@@ -15,6 +15,11 @@ func TestParseGitleaks(t *testing.T) {
 	if fs, err := ParseGitleaks(nil); err != nil || fs != nil {
 		t.Error("empty report")
 	}
+	fs, _ = ParseGitleaks([]byte(`[{"RuleID":"hashicorp-tf-password","Secret":"\"q7m-Zp2\"","File":"main.tf"},
+	{"RuleID":"hashicorp-tf-password","Secret":"\"\"","File":"main.tf"},{"RuleID":"generic-api-key","Secret":"\"kept\"","File":"a"}]`))
+	if len(fs) != 2 || fs[0].Secret != "q7m-Zp2" || fs[1].Secret != `"kept"` {
+		t.Errorf("HCL quotes: %+v", fs)
+	}
 }
 
 func TestParseTrufflehog(t *testing.T) {

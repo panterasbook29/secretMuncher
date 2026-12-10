@@ -72,7 +72,7 @@ func All() []engine.Collector {
 
 // Finalizers returns the graph-wide derivation steps, run when a round is idle.
 func Finalizers() []engine.Finalizer {
-	return []engine.Finalizer{EmailFormat, ResolveIdentities}
+	return []engine.Finalizer{EmailFormat, OrgPromotion, SharedRepoLinks, ResolveIdentities}
 }
 
 func isSeed(e store.Entity) bool { b, _ := e.Data["seed"].(bool); return b }

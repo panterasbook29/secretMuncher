@@ -79,7 +79,7 @@ func (h Hunter) Run(ctx context.Context, env *engine.Env, e store.Entity, out *e
 		}
 		for _, m := range res.Data.Emails {
 			n, ok := people.ParseName(m.FirstName + " " + m.LastName)
-			if m.Type == "generic" || !ok {
+			if m.Type == "generic" || !ok || people.IsRoleAddress(m.Value) {
 				if _, err := linkEmail(out, 0, m.Value, map[string]any{"role_address": true}); err != nil {
 					return err
 				}

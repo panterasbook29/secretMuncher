@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS gap (
   collector TEXT NOT NULL,
   subject   TEXT NOT NULL,
   reason    TEXT NOT NULL,
-  at        TEXT NOT NULL
+  at        TEXT NOT NULL,
+  entity_id INTEGER NOT NULL DEFAULT 0 -- the job's entity (0: not from a job); its gaps are cleared when it runs again
 );
 
 -- Identity evidence: one row per observed fact that a person and an account are
@@ -100,6 +101,8 @@ CREATE TABLE IF NOT EXISTS finding (
   in_head     INTEGER NOT NULL DEFAULT -1, -- secret still in the file at HEAD
   context     TEXT NOT NULL DEFAULT '',    -- path of the +-20 line context file
   found_at    TEXT NOT NULL,
+  ctx         TEXT NOT NULL DEFAULT '',    -- locctx.Ctx JSON: the text around the value, for triage ('' = not computed)
+  extra       TEXT NOT NULL DEFAULT '',    -- scanner details as JSON (TruffleHog decoder, raw_v2)
   UNIQUE (repo_id, scanner, rule, secret_hash, file, commit_sha, line)
 );
 CREATE INDEX IF NOT EXISTS finding_hash ON finding (secret_hash);

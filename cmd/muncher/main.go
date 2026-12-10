@@ -38,7 +38,7 @@ func main() {
 		}
 		return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl}))
 	}
-	root.AddCommand(initCmd(), runCmd(logger), reportCmd(), collectorsCmd())
+	root.AddCommand(initCmd(), runCmd(logger), reportCmd(logger), collectorsCmd())
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
@@ -46,7 +46,7 @@ func main() {
 }
 
 func initCmd() *cobra.Command {
-	var company, out string
+	var company, out, profile string
 	var domains, orgs []string
 	c := &cobra.Command{
 		Use:   "init",
@@ -62,7 +62,10 @@ func initCmd() *cobra.Command {
 					return fmt.Errorf("--org %q: want platform:handle, e.g. github:acme", o)
 				}
 			}
-			d, err := run.Create(out, run.Config{Company: company, Domains: domains, Orgs: orgs})
+			if err := run.CheckProfile(profile); err != nil {
+				return err
+			}
+			d, err := run.Create(out, run.Config{Company: company, Domains: domains, Orgs: orgs, Profile: profile})
 			if err != nil {
 				return err
 			}
@@ -82,7 +85,25 @@ func initCmd() *cobra.Command {
 	c.Flags().StringSliceVarP(&domains, "domain", "d", nil, "company domain (repeatable)")
 	c.Flags().StringSliceVar(&orgs, "org", nil, "known code org as platform:handle, e.g. github:acme (repeatable)")
 	c.Flags().StringVarP(&out, "out", "o", "", "run directory to create")
+	c.Flags().StringVar(&profile, "profile", "", profileHelp)
 	return c
+}
+
+const profileHelp = `target profile: "training" for companies that publish lab, course and CTF material (lab and course files rank lower); saved in run.json`
+
+// setProfile applies --profile to an existing run and saves it, when given.
+func setProfile(cmd *cobra.Command, d *run.Dir, profile string) error {
+	if !cmd.Flags().Changed("profile") {
+		return nil
+	}
+	if err := run.CheckProfile(profile); err != nil {
+		return err
+	}
+	if d.Config.Profile == profile {
+		return nil
+	}
+	d.Config.Profile = profile
+	return d.Save()
 }
 
 func seed(d run.Dir, s *store.Store) error {
@@ -122,6 +143,7 @@ func seed(d run.Dir, s *store.Store) error {
 func runCmd(logger func() *slog.Logger) *cobra.Command {
 	var opts engine.Options
 	var only []string
+	var profile string
 	c := &cobra.Command{
 		Use:   "run <run-dir>",
 		Short: "Run collectors until nothing new is found (resumable)",
@@ -129,6 +151,9 @@ func runCmd(logger func() *slog.Logger) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			d, err := run.Open(args[0])
 			if err != nil {
+				return err
+			}
+			if err := setProfile(cmd, &d, profile); err != nil {
 				return err
 			}
 			s, err := store.Open(d.DB())
@@ -171,6 +196,11 @@ func runCmd(logger func() *slog.Logger) *cobra.Command {
 			if err := en.Run(ctx); err != nil {
 				return err
 			}
+			// Findings scanned before context capture existed, or whose capture
+			// was interrupted, get it now (triage reads it from the database).
+			if err := collectors.BackfillCtx(ctx, en.Env); err != nil {
+				return err
+			}
 			rep, err := report.Build(d, s)
 			if err != nil {
 				return err
@@ -188,11 +218,13 @@ func runCmd(logger func() *slog.Logger) *cobra.Command {
 	c.Flags().IntVar(&opts.Concurrency, "concurrency", 4, "parallel jobs")
 	c.Flags().IntVar(&opts.MaxAttempts, "max-attempts", 3, "retry failed jobs on later runs up to this many attempts")
 	c.Flags().StringSliceVar(&only, "only", nil, "run only these collectors (see `muncher collectors`)")
+	c.Flags().StringVar(&profile, "profile", "", profileHelp)
 	return c
 }
 
-func reportCmd() *cobra.Command {
-	return &cobra.Command{
+func reportCmd(logger func() *slog.Logger) *cobra.Command {
+	var profile string
+	c := &cobra.Command{
 		Use:   "report <run-dir>",
 		Short: "Write report.md and report.json",
 		Args:  cobra.ExactArgs(1),
@@ -201,11 +233,20 @@ func reportCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := setProfile(cmd, &d, profile); err != nil {
+				return err
+			}
 			s, err := store.Open(d.DB())
 			if err != nil {
 				return err
 			}
 			defer s.Close()
+			// Older runs: compute the triage context of findings from the mirrors.
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+			defer stop()
+			if err := collectors.BackfillCtx(ctx, &engine.Env{Run: d, Store: s, Log: logger()}); err != nil {
+				return err
+			}
 			rep, err := report.Build(d, s)
 			if err != nil {
 				return err
@@ -218,6 +259,8 @@ func reportCmd() *cobra.Command {
 			return nil
 		},
 	}
+	c.Flags().StringVar(&profile, "profile", "", profileHelp)
+	return c
 }
 
 func collectorsCmd() *cobra.Command {

@@ -89,3 +89,33 @@ func TestReviewRegressions(t *testing.T) {
 		}
 	}
 }
+
+func TestRoleAndUnroutable(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"consulting@acme.com": true, "it-support@acme.com": true, "customer.service@acme.com": true, "support+web@acme.com": true,
+		"jane@acme.com": false, "jdoe@acme.com": false, "it.jane@acme.com": false,
+	} {
+		if IsRoleAddress(addr) != want {
+			t.Errorf("IsRoleAddress(%q) = %v", addr, !want)
+		}
+	}
+	for host, want := range map[string]bool{
+		"example.com": true, "kali": true, "bcfs-macbook-pro.local": true, "corp.acme.internal": true, "pop-os.localdomain": true,
+		"acme.com": false, "mail.acme.co.uk": false,
+	} {
+		if IsUnroutableHost(host) != want {
+			t.Errorf("IsUnroutableHost(%q) = %v", host, !want)
+		}
+	}
+}
+
+func TestPlaceholderNames(t *testing.T) {
+	for _, n := range []string{"Your Name", "  your  NAME ", "First Last", "Full Name", "Your Real Name", "Your Name Here", "First Name Last Name", `"Your Name"`} {
+		if _, ok := ParseName(n); ok || !IsPlaceholderName(n) {
+			t.Errorf("%q parsed as a person", n)
+		}
+	}
+	if _, ok := ParseName("Jane Name"); !ok || IsPlaceholderName("Jane Name") {
+		t.Error("a real name containing 'name' rejected")
+	}
+}

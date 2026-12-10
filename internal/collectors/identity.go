@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/panterasbook29/secretMuncher/internal/engine"
 	"github.com/panterasbook29/secretMuncher/internal/github"
@@ -107,12 +108,36 @@ var reAtHandle = regexp.MustCompile(`@([A-Za-z0-9][A-Za-z0-9-]*)`)
 // Employer reports whether a free-text employer field names the company (by name
 // or by @org handle) and whether it names something else instead.
 func Employer(company string, orgs map[string]bool, field string) (ours, other bool) {
-	field = strings.TrimSpace(field)
+	return EmployerOf(EmployerInput{Company: company, Orgs: orgs, Field: field})
+}
+
+// EmployerInput is a free-text employer field (profile company or bio) and
+// what is known about the account holding it.
+type EmployerInput struct {
+	Company string
+	Domains []string        // seed domains: their first label is a company token
+	Orgs    map[string]bool // company org handles
+	Field   string
+	Bio     bool // the field is a bio, not a company field
+	// Corroborated: the account already has an independent company tie, so a
+	// weak token (the acronym) in the field can be trusted.
+	Corroborated bool
+}
+
+var reNotEmployee = regexp.MustCompile(`(?i)\b(student|course|class|training|bootcamp|grad(uate)?|alumni|alumnus|certified|fan)\b`)
+
+// EmployerOf is Employer with company-name tokens: "SRIS" or "InternAdmin-SRIS"
+// names Stone Ridge Information Security. A strong variant in a company field
+// is ours; a weak one (an acronym) or any variant in a bio only counts when the
+// account is corroborated and the field does not read like a student or fan.
+// A field holding a company token is never "another employer".
+func EmployerOf(in EmployerInput) (ours, other bool) {
+	field := strings.TrimSpace(in.Field)
 	if field == "" {
 		return false, false
 	}
 	for _, m := range reAtHandle.FindAllStringSubmatch(field, -1) {
-		if orgs[orgKey(m[1])] {
+		if in.Orgs[orgKey(m[1])] {
 			return true, false
 		}
 	}
@@ -121,14 +146,110 @@ func Employer(company string, orgs map[string]bool, field string) (ours, other b
 		if part == "" {
 			continue
 		}
-		if orgs[orgKey(part)] {
+		if in.Orgs[orgKey(part)] {
 			return true, false
 		}
-		if _, partial := names.Similar(part, company); partial {
+		if _, partial := names.Similar(part, in.Company); partial {
 			return true, false
 		}
 	}
-	return false, true
+	strong, weak := map[string]bool{}, map[string]bool{}
+	for _, v := range names.CompanyVariants(in.Company, in.Domains) {
+		if !v.Slug {
+			continue
+		}
+		k := strings.ToLower(strings.NewReplacer("-", "", " ", "").Replace(v.Value))
+		if v.Weak {
+			weak[k] = true
+		} else {
+			strong[k] = true
+		}
+	}
+	for _, d := range in.Domains {
+		if l, _, ok := strings.Cut(strings.ToLower(d), "."); ok && !weak[l] {
+			strong[l] = true
+		}
+	}
+	matched := ""
+	for _, w := range names.Words(field) {
+		switch {
+		case strong[w]:
+			matched = "strong"
+		case weak[w] && matched == "":
+			matched = "weak"
+		}
+	}
+	switch {
+	case matched == "":
+		return false, !in.Bio
+	case matched == "strong" && !in.Bio:
+		return true, false
+	case in.Corroborated && !reNotEmployee.MatchString(field):
+		return true, false
+	}
+	return false, false // names the company, but not trusted on its own
+}
+
+// employerCorroborated reports an independent company tie on an account:
+// a company blog link, org membership, commits with a company address, a
+// probable identity match, or real contributions to company repos (3 or more,
+// or to 2 or more repos), not a single drive-by pull request.
+func employerCorroborated(env *engine.Env, e store.Entity, blog string) (bool, error) {
+	if blog != "" && env.Run.Config.IsSeedDomain(names.Host(blog)) {
+		return true, nil
+	}
+	evs, err := env.Store.Evidence(e.ID)
+	if err != nil {
+		return false, err
+	}
+	for _, ev := range evs {
+		switch ev.Feature {
+		case "profile_domain_match", "public_member_of_org", "member_of_company_org", "commits_with_company_email", "gpg_uid_company_email":
+			if ev.Points > 0 {
+				return true, nil
+			}
+		}
+	}
+	ms, err := env.Store.Matches(0, e.ID)
+	if err != nil {
+		return false, err
+	}
+	byPerson := map[int64][]store.Match{}
+	for _, m := range ms {
+		byPerson[m.PersonID] = append(byPerson[m.PersonID], m)
+	}
+	for _, pm := range byPerson {
+		if sc, _ := PairScore(pm); sc >= engine.Probable {
+			return true, nil
+		}
+	}
+	total, repos := 0.0, 0
+	if c, ok := e.Data["contributions"].(map[string]any); ok {
+		for _, v := range c {
+			if n, _ := v.(float64); n > 0 {
+				total += n
+				repos++
+			}
+		}
+	}
+	return total >= 3 || repos >= 2, nil
+}
+
+// dropEvidence deletes a collector's evidence feature from an entity (a fact
+// that no longer holds after a rule change).
+func dropEvidence(env *engine.Env, id int64, collector, feature string) error {
+	evs, err := env.Store.Evidence(id)
+	if err != nil {
+		return err
+	}
+	for _, ev := range evs {
+		if ev.Collector == collector && ev.Feature == feature {
+			if err := env.Store.DeleteEvidence(ev.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // ProfileLink classifies a personal profile URL.
@@ -306,7 +427,7 @@ func (GHUserProfile) Run(ctx context.Context, env *engine.Env, e store.Entity, o
 	data := map[string]any{
 		"exists": true, "gh_type": p.Type, "name": p.Name, "company": p.Company, "blog": p.Blog, "email": p.Email,
 		"location": p.Location, "bio": p.Bio, "twitter": p.Twitter, "public_repos": p.PublicRepos,
-		"followers": p.Followers, "created_at": p.CreatedAt, "url": p.HTMLURL,
+		"followers": p.Followers, "created_at": p.CreatedAt, "url": p.HTMLURL, "gh_id": p.ID,
 	}
 	if p.Type != "User" {
 		_, err := out.Entity(KAccount, "github", e.Key, p.Login, data)
@@ -338,18 +459,27 @@ func (GHUserProfile) Run(ctx context.Context, env *engine.Env, e store.Entity, o
 		}
 		return out.Evidence(e.ID, feature, value, pts, src)
 	}
-	ours, other := Employer(cfg.Company, companyOrgs(env, "github"), p.Company)
+	corroborated, err := employerCorroborated(env, e, p.Blog)
+	if err != nil {
+		return err
+	}
+	orgs := companyOrgs(env, "github")
+	in := EmployerInput{Company: cfg.Company, Domains: cfg.SeedDomains(), Orgs: orgs, Field: p.Company, Corroborated: corroborated}
+	ours, other := EmployerOf(in)
 	switch {
 	case ours:
 		err = ev("profile_company_names_company", p.Company, PtsProfileCompany)
 	case other:
 		err = ev("profile_company_other", p.Company, PtsProfileOtherCompany)
+	default:
+		err = dropEvidence(env, e.ID, "gh_user_profile", "profile_company_other")
 	}
 	if err != nil {
 		return err
 	}
 	if !ours && p.Bio != "" {
-		if b, _ := Employer(cfg.Company, companyOrgs(env, "github"), p.Bio); b {
+		in.Field, in.Bio = p.Bio, true
+		if b, _ := EmployerOf(in); b {
 			if err := ev("bio_mentions_company", p.Bio, PtsBioMentions); err != nil {
 				return err
 			}
@@ -605,10 +735,12 @@ func (GHCommitEmail) Name() string { return "gh_commit_email" }
 
 func (GHCommitEmail) Accepts(env *engine.Env, e store.Entity) bool { return companyAddress(env, e) }
 
-// commitPages caps the commit search per address (100 commits per page).
-const commitPages = 3
+// commitSearchBudget caps the requests the commit search may spend per address
+// (100 commits per request; search allows 30 requests a minute).
+func commitSearchBudget() int { return envInt("MUNCHER_COMMIT_SEARCH_REQUESTS", 50) }
 
 type commitHit struct {
+	SHA     string `json:"sha"`
 	HTMLURL string `json:"html_url"`
 	Author  *struct {
 		Login string `json:"login"`
@@ -624,7 +756,38 @@ type commitHit struct {
 	Repository struct {
 		FullName string `json:"full_name"`
 		Fork     bool   `json:"fork"`
+		Private  bool   `json:"private"`
 	} `json:"repository"`
+}
+
+// commitSearchEnd bounds the date slices: far in the future, so commits with
+// bogus clock dates are covered (the empty upper slices cost a request each).
+var commitSearchEnd = time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// maxWorkSHAs caps the commits recorded per repo and address (work_shas).
+const maxWorkSHAs = 200
+
+// addWorkCommits records a commit-search repo and its company-address commits.
+// It holds scopeMu, as CodeMirror does when it decides that a repo is a copy:
+// a repo already skipped as a copy is re-queued, since the new commits may be
+// in no mirrored repo.
+func addWorkCommits(env *engine.Env, out *engine.Out, full string, data map[string]any) (int64, error) {
+	scopeMu.Lock()
+	defer scopeMu.Unlock()
+	rid, err := out.Entity(KRepo, "github", strings.ToLower(full), full, data)
+	if err != nil {
+		return 0, err
+	}
+	cur, err := env.Store.Entity(rid)
+	if err != nil {
+		return 0, err
+	}
+	if str(cur.Data, "copy_of") != "" && str(cur.Data, "mirror") == "skipped" {
+		if err := env.Store.ResetJobs(rid, mirrorJobs...); err != nil {
+			return 0, err
+		}
+	}
+	return rid, nil
 }
 
 func (GHCommitEmail) Run(ctx context.Context, env *engine.Env, e store.Entity, out *engine.Out) error {
@@ -633,28 +796,43 @@ func (GHCommitEmail) Run(ctx context.Context, env *engine.Env, e store.Entity, o
 		Items []commitHit
 	}
 	src := ""
-	truncated, err := env.GitHub.Paginate(ctx, "/search/commits?per_page=100&q="+github.Q("author-email:"+e.Key), commitPages, func(p github.Page) error {
-		if src == "" {
-			src = p.URL
-		}
-		res.Total = p.Total
-		for _, raw := range p.Items {
-			var h commitHit
-			if err := json.Unmarshal(raw, &h); err != nil {
-				return err
+	seen := map[string]bool{}
+	// More than 1000 commits: slice by author date until every slice fits.
+	sr, err := slicedSearch{
+		Path: "/search/commits", Query: "author-email:" + e.Key, Slice: dateSlice,
+		Lo: 0, Hi: daysUntil(commitSearchEnd), Budget: commitSearchBudget(),
+		Page: func(p github.Page) error {
+			if src == "" {
+				src = p.URL
 			}
-			res.Items = append(res.Items, h)
-		}
-		return nil
-	})
+			for _, raw := range p.Items {
+				var h commitHit
+				if err := json.Unmarshal(raw, &h); err != nil {
+					return err
+				}
+				k := strings.ToLower(h.Repository.FullName) + "@" + h.SHA
+				if h.SHA != "" && seen[k] {
+					continue
+				}
+				seen[k] = true
+				res.Items = append(res.Items, h)
+			}
+			return nil
+		},
+	}.Run(ctx, env.GitHub)
 	if err != nil {
 		return err
 	}
+	res.Total = sr.Total
 	if res.Total == 0 {
 		return nil
 	}
-	if truncated && res.Total > len(res.Items) {
-		out.Gap("email:"+e.Key, fmt.Sprintf("commit search: read %d of %d commits", len(res.Items), res.Total))
+	subject := "email:" + e.Key
+	if sr.OutOfFunds {
+		out.Gap(subject, fmt.Sprintf("commit search stopped at the budget of %d requests (MUNCHER_COMMIT_SEARCH_REQUESTS)", commitSearchBudget()))
+	}
+	if len(res.Items) < res.Total {
+		out.Gap(subject, fmt.Sprintf("commit search: read %d of about %d commits", len(res.Items), res.Total))
 	}
 	generated := boolean(e.Data, "generated")
 	pids, err := env.Store.Sources(e.ID, "has_email")
@@ -694,10 +872,44 @@ func (GHCommitEmail) Run(ctx context.Context, env *engine.Env, e store.Entity, o
 		repos map[string]bool
 	}
 	accts := map[string]*acct{}
+	// Commits per repo: work_shas lets CodeMirror skip copies of a repo that
+	// is already mirrored (re-uploads hold the same commits).
+	shas := map[string]map[string]any{}
+	capped := map[string]bool{}
+	for _, it := range res.Items {
+		k := strings.ToLower(it.Repository.FullName)
+		if k == "" || it.SHA == "" {
+			continue
+		}
+		if shas[k] == nil {
+			shas[k] = map[string]any{}
+		}
+		if len(shas[k]) < maxWorkSHAs {
+			shas[k][it.SHA] = true
+		} else if shas[k][it.SHA] == nil {
+			capped[k] = true // incomplete: CodeMirror never skips it as a copy
+		}
+		// A search that could not read every commit (budget, a day over the
+		// result cap, GitHub timing out) leaves every repo's list possibly
+		// incomplete.
+		capped[k] = capped[k] || sr.Truncated || sr.Incomplete
+	}
+	repoDone := map[string]bool{}
 	for _, it := range res.Items {
 		full := it.Repository.FullName
-		if full != "" {
-			rid, err := out.Entity(KRepo, "github", strings.ToLower(full), full, map[string]any{"fork": it.Repository.Fork})
+		if full != "" && !repoDone[strings.ToLower(full)] {
+			repoDone[strings.ToLower(full)] = true
+			data := map[string]any{"fork": it.Repository.Fork}
+			if it.Repository.Private {
+				data["private"] = true
+			}
+			if s := shas[strings.ToLower(full)]; len(s) > 0 {
+				data["work_shas"] = s
+			}
+			if capped[strings.ToLower(full)] {
+				data["work_shas_capped"] = true
+			}
+			rid, err := addWorkCommits(env, out, full, data)
 			if err != nil {
 				return err
 			}
