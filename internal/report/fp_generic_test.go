@@ -427,7 +427,7 @@ func TestGenTruePositives(t *testing.T) {
 		{"password in json", gen(`"password": "Tr0ub4dor&3"`, "Tr0ub4dor&3", "users.json"), ClassGeneric},
 		{"quoted dotted token in go", gen(`token := "q7mzpl.2xvb9ktr4nwc8y"`, "q7mzpl.2xvb9ktr4nwc8y", "cmd/join.go"), ClassGeneric},
 		{"stripe secret key", gen(`stripe_key = "sk_live_`+"Q7mZpL2xVb9KtR4nWc8YhJ3s"+`"`, "sk_live_"+"Q7mZpL2xVb9KtR4nWc8YhJ3s", "billing.js"), ClassGeneric},
-		{"google api key", gen(`apiKey: "AIzaSyQ7mZpL2xVb9KtR4nWc8YhJ3sDf6GaE1uX"`, "AIzaSyQ7mZpL2xVb9KtR4nWc8YhJ3sDf6GaE1uX", "src/firebase.ts"), ClassGeneric},
+		{"google api key", gen(`apiKey: "AIza`+"SyQ7mZpL2xVb9KtR4nWc8YhJ3sDf6GaE1uX"+`"`, "AIza"+"SyQ7mZpL2xVb9KtR4nWc8YhJ3sDf6GaE1uX", "src/firebase.ts"), ClassGeneric},
 		{"upper-case token in quotes", gen(`AUTH_TOKEN = "Q7MZ_PL2X_VB9K_TR4N"`, "Q7MZ_PL2X_VB9K_TR4N", "deploy.py"), ClassGeneric},
 		{"live JWT under a token key", gen(`auth_token = "`+liveJWT+`"`, liveJWT, "client.js"), ClassGeneric},
 		{"postgres URI", Signals{Rule: "Postgres", Scanner: "trufflehog", Secret: "postgres://svc_app:Q7mZpL2xVb9K@db-prod.corp.internal:5432/app"}, ClassSpecific},

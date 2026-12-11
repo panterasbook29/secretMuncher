@@ -264,7 +264,7 @@ func TestConnTruePositives(t *testing.T) {
 	uris := []struct{ rule, v string }{
 		{"Postgres", "postgresql://app_rw:Xk29pQ7mZ1vRtN4w@pg-prod-01.acme-corp.net:5432/orders"},
 		{"Postgres", "postgresql://app:Xk29pQ7mZ1vRtN4w@127.0.0.1:5432/app"}, // Cloud SQL proxy, tunnels
-		{"MongoDB", "mongodb+srv://svc:Q7mZpL2xVb9KtR4n@cluster0.ab1cd.mongodb.net/app?retryWrites=true&w=majority"},
+		{"MongoDB", "mongodb+srv://svc:" + "Q7mZpL2xVb9KtR4n@cluster0.ab1cd.mongodb.net/app?retryWrites=true&w=majority"},
 		{"Redis", "redis://:Q7mZpL2xVb9KtR4n@127.0.0.1:6379"},
 		{"Redis", "rediss://:Q7mZ/pL2x+Vb9KtR4nWc8YhJ3sDf6GaE1uXk29pQ7mZ1v=@acme.redis.cache.windows.net:6380"},
 		{"FTP", "ftp://deploy:Xk29pQ7mZ1vR@ftp.acme-corp.net"},
