@@ -1,0 +1,60 @@
+[
+ {
+  "id": 72353001,
+  "name": "GitLab",
+  "path": "gitlab",
+  "path_with_namespace": "sytses/gitlab",
+  "description": "GitLab is an open source end-to-end software development platform with built-in version control, issue tracking, code review, CI/CD, and more. Self-host GitLab on your own servers, in a container, or on a cloud provider.",
+  "visibility": "public",
+  "default_branch": "master",
+  "created_at": "2025-08-04T23:02:23.229Z",
+  "last_activity_at": "2025-08-06T17:01:49.329Z",
+  "http_url_to_repo": "https://gitlab.com/sytses/gitlab.git",
+  "web_url": "https://gitlab.com/sytses/gitlab",
+  "empty_repo": null,
+  "archived": null,
+  "wiki_enabled": null,
+  "wiki_access_level": null,
+  "repository_access_level": null,
+  "namespace": {
+   "id": 1,
+   "name": "Sid Sijbrandij",
+   "path": "sytses",
+   "kind": "user",
+   "full_path": "sytses",
+   "parent_id": null,
+   "avatar_url": "https://secure.gravatar.com/avatar/adcd204e48241a6528220c7450334cc5ffab2ea1c6a89d3d0ada01d01ed2b49e?s=80&d=identicon",
+   "web_url": "https://gitlab.com/sytses"
+  },
+  "forks_count": 0
+ },
+ {
+  "id": 31279336,
+  "name": "My readme",
+  "path": "sytses",
+  "path_with_namespace": "sytses/sytses",
+  "description": "",
+  "visibility": "public",
+  "default_branch": "main",
+  "created_at": "2021-11-12T19:22:35.771Z",
+  "last_activity_at": "2021-11-12T19:22:35.771Z",
+  "http_url_to_repo": "https://gitlab.com/sytses/sytses.git",
+  "web_url": "https://gitlab.com/sytses/sytses",
+  "empty_repo": null,
+  "archived": null,
+  "wiki_enabled": null,
+  "wiki_access_level": null,
+  "repository_access_level": null,
+  "namespace": {
+   "id": 1,
+   "name": "Sid Sijbrandij",
+   "path": "sytses",
+   "kind": "user",
+   "full_path": "sytses",
+   "parent_id": null,
+   "avatar_url": "https://secure.gravatar.com/avatar/adcd204e48241a6528220c7450334cc5ffab2ea1c6a89d3d0ada01d01ed2b49e?s=80&d=identicon",
+   "web_url": "https://gitlab.com/sytses"
+  },
+  "forks_count": 0
+ }
+]

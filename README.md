@@ -13,7 +13,9 @@ See `docs/PLAN.md` for the design, `docs/STACK.md` for the tool stack, and `docs
 | D2 people (org members, contributors, git commit authors, hoardd, LinkedIn search, Hunter, email format) | done |
 | D3 identity resolution (GitHub profiles, social links, GPG keys, exact author-email commit search, Gravatar, name search, GitLab and Hugging Face by username, pair scoring) | done |
 | D4 code collection and scanning (employee repos and gists, full mirrors with PR heads, force-pushed and deleted-branch history, wikis, domain code search, gitleaks + TruffleHog, dedupe, findings.csv) | done |
-| D5 run-wide limits, sliced code and commit search, false-positive triage and graph fixes (done); bottom-up loop, other forges, packages (npm, PyPI), Kingfisher, Actions logs, BigQuery force-push table, xlsx | in progress |
+| D5 part 1: run-wide limits, sliced code and commit search, false-positive triage and graph fixes | done |
+| D5 part 2: bottom-up loop, other forges (GitLab, Codeberg, Bitbucket, Hugging Face), packages (npm, PyPI), Kingfisher, BigQuery force-push table, GH Archive, xlsx report, author-only mirrors | built, documentation pending |
+| D5 part 3: Actions logs, self-hosted forges, author-only mirrors for TruffleHog and Kingfisher | in progress |
 | A1–A2 | planned |
 
 ## Build

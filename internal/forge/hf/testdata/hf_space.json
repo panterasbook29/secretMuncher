@@ -1,0 +1,38 @@
+{
+ "_id": "6ac907290fdd3575a69e0c14",
+ "id": "huggingface/moe-blogpost",
+ "author": "huggingface",
+ "sha": "ef70726e6f8b99d74298a16a4894340f288a58c2",
+ "lastModified": "2026-11-05T18:07:55.000Z",
+ "createdAt": "2026-10-09T15:24:25.000Z",
+ "private": false,
+ "gated": false,
+ "disabled": false,
+ "sdk": "docker",
+ "subdomain": "huggingface-moe-blogpost",
+ "host": "https://huggingface-moe-blogpost.hf.space",
+ "usedStorage": 5424486,
+ "visibility": "public",
+ "runtime": {
+  "stage": "RUNNING",
+  "hardware": {
+   "current": "cpu-upgrade",
+   "requested": "cpu-upgrade"
+  },
+  "sdkVersion": null
+ },
+ "siblings": [
+  {
+   "rfilename": ".dockerignore"
+  },
+  {
+   "rfilename": ".gitattributes"
+  },
+  {
+   "rfilename": "Dockerfile"
+  },
+  {
+   "rfilename": "README.md"
+  }
+ ]
+}

@@ -1,0 +1,10 @@
+HTTP/2 303 
+date: Thu, 10 Dec 2026 10:51:02 GMT
+content-type: text/html; charset=utf-8
+content-length: 50
+location: https://about.gitea.com
+cache-control: max-age=0, private, must-revalidate
+server: Caddy
+x-content-type-options: nosniff
+x-frame-options: SAMEORIGIN
+

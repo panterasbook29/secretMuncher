@@ -1,0 +1,58 @@
+[
+ {
+  "_id": "6b1211889e5739bd4849a975",
+  "id": "huggingface/Qwen4-35B-A3B-processor",
+  "gated": false,
+  "lastModified": "2026-12-04T01:14:58.000Z",
+  "trendingScore": 2,
+  "private": false,
+  "sha": "97188f0b9395837c8d11643d09670291a9634dea",
+  "createdAt": "2026-12-04T01:04:08.000Z",
+  "siblings": [
+   {
+    "rfilename": ".gitattributes"
+   },
+   {
+    "rfilename": "README.md"
+   },
+   {
+    "rfilename": "chat_template.jinja"
+   },
+   {
+    "rfilename": "processor_config.json"
+   },
+   {
+    "rfilename": "tokenizer.json"
+   }
+  ],
+  "xetEnabled": true
+ },
+ {
+  "_id": "621ffdc136468d709f17bd01",
+  "id": "huggingface/CodeBERTa-language-id",
+  "gated": false,
+  "lastModified": "2024-03-29T10:43:55.000Z",
+  "trendingScore": 0,
+  "private": false,
+  "sha": "67e92a99a7979ff21a168fb147fcc464bfd2f82c",
+  "createdAt": "2022-03-02T23:29:05.000Z",
+  "siblings": [
+   {
+    "rfilename": ".gitattributes"
+   },
+   {
+    "rfilename": "README.md"
+   },
+   {
+    "rfilename": "config.json"
+   },
+   {
+    "rfilename": "flax_model.msgpack"
+   },
+   {
+    "rfilename": "merges.txt"
+   }
+  ],
+  "xetEnabled": true
+ }
+]

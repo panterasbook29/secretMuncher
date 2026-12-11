@@ -1,0 +1,29 @@
+{
+ "ok": true,
+ "data": [
+  {
+   "id": 154081,
+   "owner": {"id": 259802, "login": "acme", "login_name": "", "full_name": "", "email": "", "avatar_url": "https://gitea.example.invalid/avatars/x", "username": "acme", "visibility": "public"},
+   "name": "bbs", "full_name": "acme/bbs", "description": "", "empty": false, "private": false, "fork": false, "template": false, "mirror": false,
+   "size": 9250, "language": "Go",
+   "html_url": "https://gitea.example.invalid/acme/bbs", "url": "https://gitea.example.invalid/api/v1/repos/acme/bbs",
+   "ssh_url": "git@gitea.example.invalid:acme/bbs.git", "clone_url": "https://gitea.example.invalid/acme/bbs.git", "original_url": "",
+   "default_branch": "main", "archived": false, "created_at": "2026-10-24T01:28:29Z", "updated_at": "2026-12-10T10:48:53Z", "internal": false
+  },
+  {
+   "id": 154082,
+   "owner": {"id": 259803, "login": "acme", "username": "acme"},
+   "name": "mirror-of-lib", "full_name": "acme/mirror-of-lib", "empty": false, "private": false, "fork": false, "mirror": true,
+   "size": 12, "html_url": "https://gitea.example.invalid/acme/mirror-of-lib", "clone_url": "https://gitea.example.invalid/acme/mirror-of-lib.git",
+   "original_url": "https://builder:synthetic-pass-0001@git.example.invalid/lib.git",
+   "default_branch": "main", "archived": false, "updated_at": "2026-12-01T00:00:00Z", "internal": false
+  },
+  {
+   "id": 154083,
+   "owner": {"id": 259803, "login": "acme", "username": "acme"},
+   "name": "secret-internal", "full_name": "acme/secret-internal", "empty": false, "private": false, "internal": true, "fork": false, "mirror": false,
+   "size": 1, "html_url": "https://gitea.example.invalid/acme/secret-internal", "clone_url": "https://gitea.example.invalid/acme/secret-internal.git",
+   "default_branch": "main", "updated_at": "2026-12-01T00:00:00Z"
+  }
+ ]
+}

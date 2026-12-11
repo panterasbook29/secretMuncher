@@ -1,0 +1,77 @@
+{
+ "values": [
+  {
+   "type": "commit",
+   "hash": "8f9194b2647b74df9704262b27013ce7b0441a5e",
+   "date": "2026-11-25T13:40:23+00:00",
+   "author": {
+    "type": "author",
+    "raw": "dc-core-bot <dc-core-bot@atlassian.com>",
+    "user": {
+     "display_name": "dc-core-bot",
+     "links": {
+      "self": {
+       "href": "https://api.bitbucket.org/2.0/users/%7B9196eaf9-6f9d-404f-a451-5bc9bb347ca9%7D"
+      },
+      "avatar": {
+       "href": "https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/initials/D-6.png"
+      },
+      "html": {
+       "href": "https://bitbucket.org/%7B9196eaf9-6f9d-404f-a451-5bc9bb347ca9%7D/"
+      }
+     },
+     "type": "user",
+     "uuid": "{9196eaf9-6f9d-404f-a451-5bc9bb347ca9}",
+     "account_id": "712020:a66af603-c9ef-4213-99de-9b3ed8375aae",
+     "nickname": "dc-core-bot"
+    }
+   },
+   "message": "chore: Generate required-builds configuration from build-specs [skip ci]\n",
+   "summary": {
+    "type": "rendered",
+    "raw": "chore: Generate required-builds configuration from build-specs [skip ci]\n",
+    "markup": "markdown",
+    "html": "<p>chore: Generate required-builds configuration from build-specs [skip ci]</p>"
+   },
+   "links": {
+    "self": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/commit/8f9194b2647b74df9704262b27013ce7b0441a5e"
+    },
+    "html": {
+     "href": "https://bitbucket.org/atlassian/atlassian-pocketknife-dynamic-modules/commits/8f9194b2647b74df9704262b27013ce7b0441a5e"
+    },
+    "diff": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/diff/8f9194b2647b74df9704262b27013ce7b0441a5e"
+    },
+    "approve": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/commit/8f9194b2647b74df9704262b27013ce7b0441a5e/approve"
+    },
+    "comments": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/commit/8f9194b2647b74df9704262b27013ce7b0441a5e/comments"
+    },
+    "statuses": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/commit/8f9194b2647b74df9704262b27013ce7b0441a5e/statuses"
+    },
+    "patch": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/patch/8f9194b2647b74df9704262b27013ce7b0441a5e"
+    }
+   },
+   "parents": [
+    {
+     "hash": "4bc382dcb8ac1d1210a0ce600d40dae6ab1b9a48",
+     "links": {
+      "self": {
+       "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/commit/4bc382dcb8ac1d1210a0ce600d40dae6ab1b9a48"
+      },
+      "html": {
+       "href": "https://bitbucket.org/atlassian/atlassian-pocketknife-dynamic-modules/commits/4bc382dcb8ac1d1210a0ce600d40dae6ab1b9a48"
+      }
+     },
+     "type": "commit"
+    }
+   ]
+  }
+ ],
+ "pagelen": 1,
+ "next": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/commits/master?pagelen=1&ctx=4cd3cb4fafa99b673ee650977fa13691&page=2"
+}

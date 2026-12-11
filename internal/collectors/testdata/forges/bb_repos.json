@@ -1,0 +1,135 @@
+{
+ "values": [
+  {
+   "type": "repository",
+   "full_name": "atlassian/atlassian-event",
+   "links": {
+    "self": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-event"
+    },
+    "html": {
+     "href": "https://bitbucket.org/atlassian/atlassian-event"
+    },
+    "avatar": {
+     "href": "https://bytebucket.org/ravatar/%7B3d76c1e2-d4bb-4baf-a957-ad7ba71f88c2%7D?ts=default"
+    },
+    "pullrequests": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-event/pullrequests"
+    },
+    "commits": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-event/commits"
+    },
+    "forks": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-event/forks"
+    },
+    "watchers": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-event/watchers"
+    },
+    "branches": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-event/refs/branches"
+    },
+    "tags": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-event/refs/tags"
+    },
+    "downloads": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-event/downloads"
+    },
+    "source": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-event/src"
+    },
+    "clone": [
+     {
+      "name": "https",
+      "href": "https://bitbucket.org/atlassian/atlassian-event.git"
+     },
+     {
+      "name": "ssh",
+      "href": "git@ssh.bitbucket.org:atlassian/atlassian-event.git"
+     }
+    ],
+    "hooks": {
+     "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-event/hooks"
+    }
+   },
+   "name": "Atlassian Event",
+   "slug": "atlassian-event",
+   "description": "",
+   "scm": "git",
+   "website": null,
+   "owner": {
+    "display_name": "Atlassian",
+    "links": {
+     "self": {
+      "href": "https://api.bitbucket.org/2.0/workspaces/%7B02b941e3-cfaa-40f9-9a58-cec53e20bdc3%7D"
+     },
+     "avatar": {
+      "href": "https://bitbucket.org/account/atlassian/avatar/"
+     },
+     "html": {
+      "href": "https://bitbucket.org/%7B02b941e3-cfaa-40f9-9a58-cec53e20bdc3%7D/"
+     }
+    },
+    "type": "team",
+    "uuid": "{02b941e3-cfaa-40f9-9a58-cec53e20bdc3}",
+    "username": "atlassian"
+   },
+   "workspace": {
+    "type": "workspace",
+    "uuid": "{02b941e3-cfaa-40f9-9a58-cec53e20bdc3}",
+    "name": "Atlassian",
+    "slug": "atlassian",
+    "links": {
+     "avatar": {
+      "href": "https://bitbucket.org/workspaces/atlassian/avatar/?ts=1760749566"
+     },
+     "html": {
+      "href": "https://bitbucket.org/atlassian/"
+     },
+     "self": {
+      "href": "https://api.bitbucket.org/2.0/workspaces/atlassian"
+     }
+    }
+   },
+   "is_private": false,
+   "project": {
+    "type": "project",
+    "key": "SJP",
+    "uuid": "{0605ba8e-4c35-4281-b4a5-bdd55eccad34}",
+    "name": "DC Core Backend Platform",
+    "links": {
+     "self": {
+      "href": "https://api.bitbucket.org/2.0/workspaces/atlassian/projects/SJP"
+     },
+     "html": {
+      "href": "https://bitbucket.org/atlassian/workspace/projects/SJP"
+     },
+     "avatar": {
+      "href": "https://bitbucket.org/atlassian/workspace/projects/SJP/avatar/32?ts=1732875978"
+     }
+    }
+   },
+   "fork_policy": "allow_forks",
+   "created_on": "2011-10-13T23:35:11.622182+00:00",
+   "updated_on": "2026-12-08T11:43:09.936030+00:00",
+   "size": 2858927,
+   "language": "",
+   "uuid": "{3d76c1e2-d4bb-4baf-a957-ad7ba71f88c2}",
+   "mainbranch": {
+    "name": "master",
+    "type": "branch"
+   },
+   "override_settings": {
+    "default_merge_strategy": false,
+    "branching_model": false
+   },
+   "parent": null,
+   "enforced_signed_commits": false,
+   "has_issues": false,
+   "has_wiki": false
+  }
+ ],
+ "pagelen": 2,
+ "size": 406,
+ "page": 1,
+ "next": "https://api.bitbucket.org/2.0/repositories/atlassian?pagelen=2&page=2"
+}

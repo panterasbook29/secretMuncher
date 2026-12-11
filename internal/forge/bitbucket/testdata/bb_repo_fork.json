@@ -1,0 +1,129 @@
+{
+ "type": "repository",
+ "full_name": "atlassian/atlassian-pocketknife-dynamic-modules",
+ "links": {
+  "self": {
+   "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules"
+  },
+  "html": {
+   "href": "https://bitbucket.org/atlassian/atlassian-pocketknife-dynamic-modules"
+  },
+  "avatar": {
+   "href": "https://bytebucket.org/ravatar/%7B48e473f6-929f-4b39-b803-54e6d05d4f0e%7D?ts=java"
+  },
+  "pullrequests": {
+   "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/pullrequests"
+  },
+  "commits": {
+   "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/commits"
+  },
+  "forks": {
+   "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/forks"
+  },
+  "watchers": {
+   "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/watchers"
+  },
+  "branches": {
+   "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/refs/branches"
+  },
+  "tags": {
+   "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/refs/tags"
+  },
+  "downloads": {
+   "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/downloads"
+  },
+  "source": {
+   "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/src"
+  },
+  "clone": [
+   {
+    "name": "https",
+    "href": "https://bitbucket.org/atlassian/atlassian-pocketknife-dynamic-modules.git"
+   },
+   {
+    "name": "ssh",
+    "href": "git@ssh.bitbucket.org:atlassian/atlassian-pocketknife-dynamic-modules.git"
+   }
+  ],
+  "issues": {
+   "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/issues"
+  },
+  "hooks": {
+   "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife-dynamic-modules/hooks"
+  }
+ },
+ "name": "atlassian-pocketknife-dynamic-modules",
+ "slug": "atlassian-pocketknife-dynamic-modules",
+ "description": "Dynamic modules as its own standalone repo outside the main pocketknife repo",
+ "scm": "git",
+ "website": null,
+ "owner": {
+  "display_name": "Atlassian",
+  "links": {
+   "self": {
+    "href": "https://api.bitbucket.org/2.0/workspaces/%7B02b941e3-cfaa-40f9-9a58-cec53e20bdc3%7D"
+   },
+   "avatar": {
+    "href": "https://bitbucket.org/account/atlassian/avatar/"
+   },
+   "html": {
+    "href": "https://bitbucket.org/%7B02b941e3-cfaa-40f9-9a58-cec53e20bdc3%7D/"
+   }
+  },
+  "type": "team",
+  "uuid": "{02b941e3-cfaa-40f9-9a58-cec53e20bdc3}",
+  "username": "atlassian"
+ },
+ "workspace": {
+  "type": "workspace",
+  "uuid": "{02b941e3-cfaa-40f9-9a58-cec53e20bdc3}",
+  "name": "Atlassian",
+  "slug": "atlassian",
+  "links": {
+   "avatar": {
+    "href": "https://bitbucket.org/workspaces/atlassian/avatar/?ts=1760749566"
+   },
+   "html": {
+    "href": "https://bitbucket.org/atlassian/"
+   },
+   "self": {
+    "href": "https://api.bitbucket.org/2.0/workspaces/atlassian"
+   }
+  }
+ },
+ "is_private": false,
+ "fork_policy": "allow_forks",
+ "created_on": "2015-05-29T00:55:06.641180+00:00",
+ "updated_on": "2026-11-25T13:40:26.979378+00:00",
+ "size": 1968360,
+ "language": "java",
+ "uuid": "{48e473f6-929f-4b39-b803-54e6d05d4f0e}",
+ "mainbranch": {
+  "name": "master",
+  "type": "branch"
+ },
+ "override_settings": {
+  "default_merge_strategy": false,
+  "branching_model": false
+ },
+ "parent": {
+  "type": "repository",
+  "full_name": "atlassian/atlassian-pocketknife",
+  "links": {
+   "self": {
+    "href": "https://api.bitbucket.org/2.0/repositories/atlassian/atlassian-pocketknife"
+   },
+   "html": {
+    "href": "https://bitbucket.org/atlassian/atlassian-pocketknife"
+   },
+   "avatar": {
+    "href": "https://bytebucket.org/ravatar/%7B55b39384-5e6e-4bbc-9d25-c7a3d34d8746%7D?ts=java"
+   }
+  },
+  "name": "atlassian-pocketknife",
+  "uuid": "{55b39384-5e6e-4bbc-9d25-c7a3d34d8746}"
+ },
+ "enforced_signed_commits": false,
+ "has_issues": true,
+ "has_wiki": false
+}

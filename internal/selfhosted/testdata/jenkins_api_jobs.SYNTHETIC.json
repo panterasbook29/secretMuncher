@@ -1,0 +1,6 @@
+{"_class":"hudson.model.Hudson","jobs":[
+ {"_class":"hudson.model.FreeStyleProject","name":"deploy-web","url":"https://jenkins.example.invalid/job/deploy-web/","color":"blue",
+  "lastBuild":{"_class":"hudson.model.FreeStyleBuild","number":42,"timestamp":1765360000000,"result":"SUCCESS","url":"https://jenkins.example.invalid/job/deploy-web/42/"}},
+ {"_class":"com.cloudbees.hudson.plugins.folder.Folder","name":"team-a","url":"https://jenkins.example.invalid/job/team-a/",
+  "jobs":[{"_class":"org.jenkinsci.plugins.workflow.job.WorkflowJob","name":"api","url":"https://jenkins.example.invalid/job/team-a/job/api/","color":"red","lastBuild":null}]}
+]}

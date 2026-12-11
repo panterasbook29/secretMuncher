@@ -81,11 +81,20 @@ func TierOf(score float64) string {
 type affiliation struct {
 	emails   map[string]bool // company-domain and known-employee addresses
 	accounts map[string]bool // employee GitHub logins (for noreply addresses)
-	seed     func(host string) bool
+	// registry holds "npm:<user>" and "pypi:<user>" for registry accounts
+	// tied to the company (probable or better). In an artifact repo the
+	// commit author is a version's publisher, named by that account.
+	registry map[string]bool
+	// companyArtifacts are artifact repos owned by a company npm scope or
+	// PyPI organization: only members can publish there, so every
+	// publisher is the company's.
+	companyArtifacts map[int64]bool
+	seed             func(host string) bool
 }
 
 func loadAffiliation(st *store.Store, seed func(string) bool) affiliation {
-	a := affiliation{emails: map[string]bool{}, accounts: map[string]bool{}, seed: seed}
+	a := affiliation{emails: map[string]bool{}, accounts: map[string]bool{}, registry: map[string]bool{},
+		companyArtifacts: map[int64]bool{}, seed: seed}
 	ps, _ := st.Entities("person")
 	for _, p := range ps {
 		if p.Points < engine.Possible {
@@ -102,11 +111,54 @@ func loadAffiliation(st *store.Store, seed func(string) bool) affiliation {
 	}
 	accts, _ := st.Entities("account")
 	for _, ac := range accts {
-		if ac.Platform == "github" && ac.Points >= engine.Probable {
+		if ac.Points < engine.Probable {
+			continue
+		}
+		switch ac.Platform {
+		case "github":
 			a.accounts[ac.Key] = true
+		case "npm", "pypi":
+			// R-A5: a tied registry account's own address (often personal)
+			// marks its publishes as the company's.
+			a.registry[ac.Platform+":"+ac.Key] = true
+			regs, _ := ac.Data["registry_emails"].(map[string]any)
+			for addr := range regs {
+				a.emails[strings.ToLower(addr)] = true
+			}
+		}
+	}
+	repos, _ := st.Entities("repo")
+	for _, r := range repos {
+		if art, _ := r.Data["artifact"].(string); art == "" {
+			continue
+		}
+		owners, _ := st.Sources(r.ID, "owns")
+		for _, id := range owners {
+			if o, err := st.Entity(id); err == nil && o.Kind == "org" && o.Points >= engine.Probable {
+				a.companyArtifacts[r.ID] = true
+			}
 		}
 	}
 	return a
+}
+
+// isFor judges the author of a finding in repo. Outside artifact repos it is
+// is(email). In an artifact repo the author is the publisher of a version, so
+// the package's owner decides too: a package owned by a company scope or
+// organization, or a publisher whose registry account (named by author) is
+// tied to the company, counts whatever address was used.
+func (a affiliation) isFor(repo store.Entity, author, email string) bool {
+	if a.is(email) {
+		return true
+	}
+	if art, _ := repo.Data["artifact"].(string); art == "" {
+		return false
+	}
+	if a.companyArtifacts[repo.ID] {
+		return true
+	}
+	login := strings.ToLower(strings.TrimSpace(author))
+	return login != "" && a.registry[repo.Platform+":"+login]
 }
 
 func (a affiliation) is(email string) bool {

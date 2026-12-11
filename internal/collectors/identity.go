@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/panterasbook29/secretMuncher/internal/engine"
+	"github.com/panterasbook29/secretMuncher/internal/forge"
 	"github.com/panterasbook29/secretMuncher/internal/github"
 	"github.com/panterasbook29/secretMuncher/internal/keys"
 	"github.com/panterasbook29/secretMuncher/internal/names"
@@ -286,12 +287,20 @@ func ProfileLink(raw string) (platform, handle string, ok bool) {
 			return "github", first, true
 		}
 	case host == "gitlab.com":
-		if first != "" && len(parts) == 1 {
+		if len(parts) == 1 && forgeHandle(first, reservedGitLab) {
 			return "gitlab", first, true
 		}
 	case host == "huggingface.co":
-		if first != "" && len(parts) == 1 {
+		if len(parts) == 1 && forgeHandle(first, reservedHF) {
 			return "huggingface", first, true
+		}
+	case host == "codeberg.org":
+		if len(parts) == 1 && forgeHandle(first, reservedCodeberg) {
+			return "codeberg", first, true
+		}
+	case host == "bitbucket.org":
+		if len(parts) == 1 && forgeHandle(first, reservedBitbucket) {
+			return "bitbucket", first, true
 		}
 	case host == "keybase.io":
 		if first != "" {
@@ -783,7 +792,7 @@ func addWorkCommits(env *engine.Env, out *engine.Out, full string, data map[stri
 		return 0, err
 	}
 	if str(cur.Data, "copy_of") != "" && str(cur.Data, "mirror") == "skipped" {
-		if err := env.Store.ResetJobs(rid, mirrorJobs...); err != nil {
+		if err := env.Store.ResetJobs(rid, mirrorJobsFor(cur)...); err != nil {
 			return 0, err
 		}
 	}
@@ -834,6 +843,14 @@ func (GHCommitEmail) Run(ctx context.Context, env *engine.Env, e store.Entity, o
 	if len(res.Items) < res.Total {
 		out.Gap(subject, fmt.Sprintf("commit search: read %d of about %d commits", len(res.Items), res.Total))
 	}
+	// allowAuthor takes only a well-formed address. A key recorded before
+	// NormAddr existed (an older run's git author with a space or bracket in
+	// it) cannot be an allowed author, so its repos are left out with a gap
+	// instead of failing the whole job on every retry.
+	_, addrOK := people.NormAddr(e.Key)
+	if !addrOK {
+		out.Gap(subject, "commit search repos not recorded: the address is not one valid address, so no repo can be scoped to it")
+	}
 	generated := boolean(e.Data, "generated")
 	pids, err := env.Store.Sources(e.ID, "has_email")
 	if err != nil {
@@ -874,20 +891,21 @@ func (GHCommitEmail) Run(ctx context.Context, env *engine.Env, e store.Entity, o
 	accts := map[string]*acct{}
 	// Commits per repo: work_shas lets CodeMirror skip copies of a repo that
 	// is already mirrored (re-uploads hold the same commits).
-	shas := map[string]map[string]any{}
+	shas := map[string][]string{}
+	seenSHA := map[string]bool{}
 	capped := map[string]bool{}
 	for _, it := range res.Items {
 		k := strings.ToLower(it.Repository.FullName)
 		if k == "" || it.SHA == "" {
 			continue
 		}
-		if shas[k] == nil {
-			shas[k] = map[string]any{}
-		}
-		if len(shas[k]) < maxWorkSHAs {
-			shas[k][it.SHA] = true
-		} else if shas[k][it.SHA] == nil {
-			capped[k] = true // incomplete: CodeMirror never skips it as a copy
+		if !seenSHA[k+"@"+it.SHA] {
+			seenSHA[k+"@"+it.SHA] = true
+			if len(shas[k]) < maxWorkSHAs {
+				shas[k] = append(shas[k], it.SHA)
+			} else {
+				capped[k] = true // incomplete: CodeMirror never skips it as a copy
+			}
 		}
 		// A search that could not read every commit (budget, a day over the
 		// result cap, GitHub timing out) leaves every repo's list possibly
@@ -897,14 +915,11 @@ func (GHCommitEmail) Run(ctx context.Context, env *engine.Env, e store.Entity, o
 	repoDone := map[string]bool{}
 	for _, it := range res.Items {
 		full := it.Repository.FullName
-		if full != "" && !repoDone[strings.ToLower(full)] {
+		if full != "" && addrOK && !repoDone[strings.ToLower(full)] {
 			repoDone[strings.ToLower(full)] = true
 			data := map[string]any{"fork": it.Repository.Fork}
 			if it.Repository.Private {
 				data["private"] = true
-			}
-			if s := shas[strings.ToLower(full)]; len(s) > 0 {
-				data["work_shas"] = s
 			}
 			if capped[strings.ToLower(full)] {
 				data["work_shas_capped"] = true
@@ -913,7 +928,9 @@ func (GHCommitEmail) Run(ctx context.Context, env *engine.Env, e store.Entity, o
 			if err != nil {
 				return err
 			}
-			if err := out.Evidence(rid, "employee_commit_with_company_email", e.Key, PtsEmployeeCommitRepo, it.HTMLURL); err != nil {
+			// The evidence and commits go through allowAuthor, which also
+			// re-queues an author-filtered scan that ran without this address.
+			if err := allowAuthor(env, out, rid, e.Key, shas[strings.ToLower(full)], "employee_commit_with_company_email", it.HTMLURL); err != nil {
 				return err
 			}
 			if err := setScope(env, out, rid, ScopeWorkEmail); err != nil {
@@ -1145,11 +1162,16 @@ func (GHNameSearch) Run(ctx context.Context, env *engine.Env, e store.Entity, ou
 
 var reParen = regexp.MustCompile(`\([^)]*\)|\[[^]]*\]`)
 
-// ForgeBases are the other forges probed by username (tests override).
-var ForgeBases = struct{ GitLab, HuggingFace string }{"https://gitlab.com", "https://huggingface.co"}
+// ForgeBases are the other forges' roots (tests override them). Bitbucket
+// serves its API on another host than its web pages and clones.
+var ForgeBases = struct{ GitLab, HuggingFace, Codeberg, Bitbucket, BitbucketAPI string }{
+	"https://gitlab.com", "https://huggingface.co", "https://codeberg.org", "https://bitbucket.org", "https://api.bitbucket.org",
+}
 
 // OtherForges checks whether a person's confirmed GitHub login also exists on
-// GitLab and Hugging Face, and scores the profile found there.
+// GitLab, Hugging Face and Codeberg, and scores the profile found there.
+// Bitbucket cannot be searched by username (only by account UUID), so it is
+// not checked. A forge the operator disabled is not asked.
 type OtherForges struct{}
 
 func (OtherForges) Name() string { return "forge_usernames" }
@@ -1167,6 +1189,20 @@ type forgeProfile struct {
 	links                       []string
 	email, employer             string
 	orgs                        []string
+	github                      string // the GitHub handle the profile links to
+}
+
+// forgeLookup finds a login on one forge. It returns nil without an error
+// when the forge has no such user. gap reports a partial lookup.
+type forgeLookup func(ctx context.Context, env *engine.Env, login string, gap func(string)) (*forgeProfile, error)
+
+var forgeLookups = []struct {
+	source string
+	find   forgeLookup
+}{
+	{SrcGitLab, gitlabUser},
+	{SrcHuggingFace, hfUser},
+	{SrcCodeberg, codebergUser},
 }
 
 func (OtherForges) Run(ctx context.Context, env *engine.Env, e store.Entity, out *engine.Out) error {
@@ -1174,170 +1210,235 @@ func (OtherForges) Run(ctx context.Context, env *engine.Env, e store.Entity, out
 	if err != nil {
 		return err
 	}
+	subject := "account:github:" + e.Key
 	var found []forgeProfile
-	if fp, err := gitlabUser(ctx, env, e.Key); err != nil {
-		out.Gap("account:github:"+e.Key, "gitlab lookup: "+err.Error())
-	} else if fp != nil {
-		found = append(found, *fp)
+	// A spent budget ends only that forge's lookup. The error is returned
+	// after the others are recorded, so the engine skips the job and a later
+	// run (with a raised budget) repeats it.
+	var stop error
+	for _, l := range forgeLookups {
+		if !env.Run.Config.SourceEnabled(l.source) {
+			continue
+		}
+		fp, err := l.find(ctx, env, e.Key, func(r string) { out.Gap(subject, l.source+" lookup: "+r) })
+		switch {
+		case stopErr(ctx, err):
+			stop = errors.Join(stop, err)
+		case err != nil:
+			out.Gap(subject, l.source+" lookup: "+err.Error())
+		case fp != nil:
+			found = append(found, *fp)
+		}
 	}
-	if fp, err := hfUser(ctx, env, e.Key); err != nil {
-		out.Gap("account:github:"+e.Key, "huggingface lookup: "+err.Error())
-	} else if fp != nil {
-		found = append(found, *fp)
-	}
-	cfg := env.Run.Config
 	for _, fp := range found {
-		aid, err := out.Entity(KAccount, fp.platform, fp.handle, fp.handle, map[string]any{"name": fp.name, "url": fp.url, "employer": fp.employer, "links": fp.links, "orgs": fp.orgs})
+		if err := scoreForgeProfile(env, out, e, pids, fp); err != nil {
+			return err
+		}
+	}
+	return stop
+}
+
+// scoreForgeProfile records one forge account and its matches with the
+// people behind the confirmed GitHub login.
+func scoreForgeProfile(env *engine.Env, out *engine.Out, e store.Entity, pids []int64, fp forgeProfile) error {
+	cfg := env.Run.Config
+	data := map[string]any{"name": fp.name, "url": fp.url, "employer": fp.employer, "links": fp.links, "orgs": fp.orgs, "exists": true}
+	if fp.github != "" {
+		data["github"] = fp.github
+	}
+	aid, err := out.Entity(KAccount, fp.platform, fp.handle, fp.handle, data)
+	if err != nil {
+		return err
+	}
+	orgs := companyOrgs(env, fp.platform)
+	ours, _ := Employer(cfg.Company, orgs, fp.employer)
+	if ours {
+		if err := out.Evidence(aid, "profile_company_names_company", fp.employer, PtsProfileCompany, fp.url); err != nil {
+			return err
+		}
+	}
+	for _, o := range fp.orgs {
+		if orgs[orgKey(o)] {
+			if err := out.Evidence(aid, "member_of_company_org", o, PtsOrgMember, fp.url); err != nil {
+				return err
+			}
+		}
+	}
+	emailOK := fp.email != "" && cfg.IsSeedDomain(names.Host(fp.email))
+	if emailOK {
+		if err := out.Evidence(aid, "public_email_on_company_domain", fp.email, PtsPublicCompanyEmail, fp.url); err != nil {
+			return err
+		}
+	}
+	c := candidates{}
+	for _, pid := range pids {
+		c.add(pid, "same_username_other_platform", "github:"+e.Key, MSameUsername)
+		p, err := env.Store.Entity(pid)
+		if err != nil {
+			continue
+		}
+		if n, ok := people.ParseName(fp.name); ok && n.Key() == p.Key {
+			c.add(pid, "name_exact", fp.name, MNameRare)
+		}
+		if ours {
+			c.add(pid, "profile_names_employer", fp.employer, MEmployer)
+		}
+		if emailOK {
+			if owner, _ := personForEmail(env, fp.email); owner == pid {
+				c.add(pid, "public_email_is_work_email", fp.email, MWorkEmail)
+			}
+		}
+	}
+	for _, l := range fp.links {
+		plat, handle, ok := ProfileLink(l)
+		if !ok {
+			continue
+		}
+		if plat == "github" && handle == e.Key {
+			// The forge profile names the confirmed GitHub account itself.
+			for _, pid := range pids {
+				c.add(pid, "links_to_confirmed_account", "github:"+handle, MLinkBack)
+			}
+			if err := out.Edge(aid, e.ID, "links_to"); err != nil {
+				return err
+			}
+			continue
+		}
+		ps, _, err := personsForAccount(env, plat, handle)
 		if err != nil {
 			return err
 		}
-		orgs := companyOrgs(env, fp.platform)
-		ours, _ := Employer(cfg.Company, orgs, fp.employer)
-		if ours {
-			if err := out.Evidence(aid, "profile_company_names_company", fp.employer, PtsProfileCompany, fp.url); err != nil {
-				return err
-			}
-		}
-		for _, o := range fp.orgs {
-			if orgs[orgKey(o)] {
-				if err := out.Evidence(aid, "member_of_company_org", o, PtsOrgMember, fp.url); err != nil {
-					return err
-				}
-			}
-		}
-		emailOK := fp.email != "" && cfg.IsSeedDomain(names.Host(fp.email))
-		if emailOK {
-			if err := out.Evidence(aid, "public_email_on_company_domain", fp.email, PtsPublicCompanyEmail, fp.url); err != nil {
-				return err
-			}
-		}
-		c := candidates{}
-		for _, pid := range pids {
-			c.add(pid, "same_username_other_platform", "github:"+e.Key, MSameUsername)
-			p, err := env.Store.Entity(pid)
-			if err != nil {
-				continue
-			}
-			if n, ok := people.ParseName(fp.name); ok && n.Key() == p.Key {
-				c.add(pid, "name_exact", fp.name, MNameRare)
-			}
-			if ours {
-				c.add(pid, "profile_names_employer", fp.employer, MEmployer)
-			}
-			if emailOK {
-				if owner, _ := personForEmail(env, fp.email); owner == pid {
-					c.add(pid, "public_email_is_work_email", fp.email, MWorkEmail)
-				}
-			}
-		}
-		for _, l := range fp.links {
-			plat, handle, ok := ProfileLink(l)
-			if !ok {
-				continue
-			}
-			if plat == "github" && handle == e.Key {
-				for _, pid := range pids {
-					c.add(pid, "links_to_confirmed_account", "github:"+handle, MLinkBack)
-				}
-				continue
-			}
-			ps, _, err := personsForAccount(env, plat, handle)
-			if err != nil {
-				return err
-			}
-			for _, pid := range ps {
-				c.add(pid, "links_to_person_profile", plat+":"+handle, MLinkBack)
-			}
-		}
-		if err := c.write(out, aid, fp.url); err != nil {
-			return err
+		for _, pid := range ps {
+			c.add(pid, "links_to_person_profile", plat+":"+handle, MLinkBack)
 		}
 	}
-	return nil
+	return c.write(out, aid, fp.url)
 }
 
-func gitlabUser(ctx context.Context, env *engine.Env, login string) (*forgeProfile, error) {
-	h := map[string]string{"Accept": "application/json"}
-	tok := keys.Get("GITLAB_TOKEN")
-	if tok != "" {
-		h["PRIVATE-TOKEN"] = tok
+// socialLinks turns profile handles into the URLs ProfileLink understands.
+func socialLinks(handles map[string]string) []string {
+	var out []string
+	add := func(prefix, h string) {
+		if h = strings.TrimPrefix(strings.TrimSpace(h), "@"); h != "" && !strings.ContainsAny(h, "/?#") {
+			out = append(out, prefix+h)
+		}
 	}
-	r, err := env.HTTP.Get(ctx, ForgeBases.GitLab+"/api/v4/users?username="+url.QueryEscape(login), h)
+	add("https://github.com/", handles["github"])
+	if l := strings.TrimSpace(handles["linkedin"]); strings.Contains(l, "linkedin.com") {
+		out = append(out, l)
+	} else {
+		add("https://www.linkedin.com/in/", l)
+	}
+	add("https://x.com/", firstNonEmpty(handles["twitter"], handles["x"]))
+	add("https://bsky.app/profile/", handles["bluesky"])
+	return out
+}
+
+// gitlabUser looks a login up on GitLab. The token goes out as
+// "Authorization: Bearer" only (REVIEW G3.3). The full profile, with the
+// github field that links back to a GitHub account, needs a token.
+func gitlabUser(ctx context.Context, env *engine.Env, login string, gap func(string)) (*forgeProfile, error) {
+	c, err := gitlabClient(env)
 	if err != nil {
 		return nil, err
 	}
-	if r.Status != 200 {
-		return nil, fmt.Errorf("HTTP %d", r.Status)
+	u, err := c.UserByUsername(ctx, login)
+	if errors.Is(err, forge.ErrNotFound) {
+		return nil, nil
 	}
-	type glUser struct {
-		ID          int    `json:"id"`
-		Username    string `json:"username"`
-		Name        string `json:"name"`
-		WebURL      string `json:"web_url"`
-		PublicEmail string `json:"public_email"`
-		Org         string `json:"organization"`
-		LinkedIn    string `json:"linkedin"`
-		Twitter     string `json:"twitter"`
-		Website     string `json:"website_url"`
-	}
-	var list []glUser
-	if err := json.Unmarshal(r.Body, &list); err != nil || len(list) == 0 {
+	if err != nil {
 		return nil, err
 	}
-	u := list[0]
-	// The full profile (organization, LinkedIn, X, website) needs a token on gitlab.com.
-	if tok != "" {
-		r, err := env.HTTP.Get(ctx, ForgeBases.GitLab+"/api/v4/users/"+fmt.Sprint(u.ID), h)
-		if err == nil && r.Status == 200 {
-			_ = json.Unmarshal(r.Body, &u)
-		}
+	fp := &forgeProfile{platform: "gitlab", handle: strings.ToLower(u.Username), name: u.Name, email: u.PublicEmail}
+	if w, ok := forgeURL(u.WebURL, ForgeBases.GitLab, "/"+u.Username); ok {
+		fp.url = w
 	}
-	fp := &forgeProfile{platform: "gitlab", handle: strings.ToLower(u.Username), name: u.Name, url: u.WebURL, email: u.PublicEmail, employer: u.Org}
-	if u.LinkedIn != "" {
-		l := u.LinkedIn
-		if !strings.Contains(l, "linkedin.com") {
-			l = "https://www.linkedin.com/in/" + l
-		}
-		fp.links = append(fp.links, l)
+	if !c.Authenticated() {
+		return fp, nil
 	}
-	if u.Twitter != "" {
-		fp.links = append(fp.links, "https://x.com/"+strings.TrimPrefix(u.Twitter, "@"))
+	d, err := c.User(ctx, u.ID)
+	if stopErr(ctx, err) {
+		return fp, err
 	}
-	if u.Website != "" {
-		fp.links = append(fp.links, u.Website)
+	if err != nil {
+		gap("full profile: " + err.Error())
+		return fp, nil
+	}
+	fp.name = firstNonEmpty(d.Name, fp.name)
+	fp.email = firstNonEmpty(d.PublicEmail, fp.email)
+	fp.employer, fp.github = d.Organization, strings.TrimPrefix(strings.TrimSpace(d.GitHub), "@")
+	fp.links = socialLinks(map[string]string{"github": fp.github, "linkedin": d.LinkedIn, "twitter": d.Twitter})
+	if d.WebsiteURL != "" {
+		fp.links = append(fp.links, d.WebsiteURL)
 	}
 	return fp, nil
 }
 
-func hfUser(ctx context.Context, env *engine.Env, login string) (*forgeProfile, error) {
-	u := ForgeBases.HuggingFace + "/api/users/" + url.PathEscape(login) + "/overview"
-	r, err := env.HTTP.Get(ctx, u, map[string]string{"Accept": "application/json"})
+// hfUser looks a login up on Hugging Face: the overview, then the socials,
+// whose github handle is a direct link-back.
+func hfUser(ctx context.Context, env *engine.Env, login string, gap func(string)) (*forgeProfile, error) {
+	c, err := hfClient(env)
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case r.Status == 404 || r.Status == 401:
+	h, err := c.UserOverview(ctx, login)
+	if errors.Is(err, forge.ErrNotFound) {
 		return nil, nil
-	case r.Status != 200:
-		return nil, fmt.Errorf("HTTP %d", r.Status)
 	}
-	var h struct {
-		User     string `json:"user"`
-		Fullname string `json:"fullname"`
-		Type     string `json:"type"`
-		Orgs     []struct {
-			Name string `json:"name"`
-		} `json:"orgs"`
-	}
-	if err := json.Unmarshal(r.Body, &h); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	if h.Type != "" && h.Type != "user" {
 		return nil, nil
 	}
-	fp := &forgeProfile{platform: "huggingface", handle: strings.ToLower(firstNonEmpty(h.User, login)), name: h.Fullname, url: ForgeBases.HuggingFace + "/" + login}
+	fp := &forgeProfile{platform: "huggingface", handle: strings.ToLower(firstNonEmpty(h.User, login)), name: h.Fullname,
+		url: ForgeBases.HuggingFace + "/" + url.PathEscape(firstNonEmpty(h.User, login))}
 	for _, o := range h.Orgs {
 		fp.orgs = append(fp.orgs, o.Name)
+	}
+	s, err := c.UserSocials(ctx, firstNonEmpty(h.User, login))
+	switch {
+	case stopErr(ctx, err):
+		return fp, err
+	case errors.Is(err, forge.ErrNotFound):
+	case err != nil:
+		gap("socials: " + err.Error())
+	default:
+		fp.github = strings.TrimPrefix(strings.TrimSpace(s.Handles["github"]), "@")
+		fp.links = socialLinks(s.Handles)
+	}
+	return fp, nil
+}
+
+// codebergUser looks a login up on Codeberg. /users/{name} also answers for
+// orgs, so a name that is an org is not a person's account. The
+// <login>@noreply.codeberg.org placeholder is never an email.
+func codebergUser(ctx context.Context, env *engine.Env, login string, _ func(string)) (*forgeProfile, error) {
+	c, err := codebergClient(env)
+	if err != nil {
+		return nil, err
+	}
+	u, err := c.User(ctx, login)
+	if errors.Is(err, forge.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err := c.Org(ctx, u.Name()); err == nil {
+		return nil, nil
+	} else if !errors.Is(err, forge.ErrNotFound) {
+		return nil, err
+	}
+	fp := &forgeProfile{platform: "codeberg", handle: strings.ToLower(u.Name()), name: u.FullName}
+	if w, ok := forgeURL(u.HTMLURL, ForgeBases.Codeberg, "/"+u.Name()); ok {
+		fp.url = w
+	}
+	if em, ok := people.NormAddr(u.Email); ok && !strings.HasPrefix(names.Host(em), "noreply.") {
+		fp.email = em
+	}
+	if u.Website != "" {
+		fp.links = append(fp.links, u.Website)
 	}
 	return fp, nil
 }

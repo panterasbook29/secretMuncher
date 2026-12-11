@@ -149,3 +149,35 @@ func TestATSParsers(t *testing.T) {
 		t.Error("ashby parse")
 	}
 }
+
+type fakeRegistered struct{ name string }
+
+func (f fakeRegistered) Name() string                         { return f.name }
+func (fakeRegistered) Accepts(*engine.Env, store.Entity) bool { return false }
+func (fakeRegistered) Run(context.Context, *engine.Env, store.Entity, *engine.Out) error {
+	return nil
+}
+
+// Registered collectors come after the core ones, sorted by name, and the core
+// order is untouched.
+func TestRegisterOrder(t *testing.T) {
+	saved := extra
+	defer func() { extra = saved }()
+	extra = nil
+	core := len(All())
+	register(fakeRegistered{"zz_b"}, fakeRegistered{"zz_a"})
+	all := All()
+	if len(all) != core+2 || all[core].Name() != "zz_a" || all[core+1].Name() != "zz_b" {
+		t.Fatalf("registered collectors out of order: %v", all[core:])
+	}
+	if all[0].Name() != "variants" || all[core-1].Name() != "gh_code_search" {
+		t.Fatalf("core order changed: first %q, last core %q", all[0].Name(), all[core-1].Name())
+	}
+	seen := map[string]bool{}
+	for _, c := range all {
+		if seen[c.Name()] {
+			t.Fatalf("duplicate collector name %q", c.Name())
+		}
+		seen[c.Name()] = true
+	}
+}

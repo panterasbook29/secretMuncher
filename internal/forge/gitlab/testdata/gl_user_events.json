@@ -1,0 +1,50 @@
+[
+ {
+  "id": 5855548393,
+  "project_id": 68684327,
+  "action_name": "joined",
+  "target_id": 68684327,
+  "target_iid": 68684327,
+  "target_type": "Project",
+  "author_id": 1,
+  "target_title": "asdasdadsadada",
+  "created_at": "2026-08-25T12:03:57.620Z",
+  "author": {
+   "id": 1,
+   "username": "sytses",
+   "public_email": "",
+   "name": "Sid Sijbrandij",
+   "state": "active",
+   "locked": false,
+   "avatar_url": "https://secure.gravatar.com/avatar/adcd204e48241a6528220c7450334cc5ffab2ea1c6a89d3d0ada01d01ed2b49e?s=80&d=identicon",
+   "web_url": "https://gitlab.com/sytses"
+  },
+  "imported": false,
+  "imported_from": "none",
+  "author_username": "sytses"
+ },
+ {
+  "id": 5621284757,
+  "project_id": 81515823,
+  "action_name": "removed due to membership expiration from",
+  "target_id": 81515823,
+  "target_iid": 81515823,
+  "target_type": "Project",
+  "author_id": 1,
+  "target_title": "MembershipWithoutApproval",
+  "created_at": "2026-07-01T00:16:20.541Z",
+  "author": {
+   "id": 1,
+   "username": "sytses",
+   "public_email": "",
+   "name": "Sid Sijbrandij",
+   "state": "active",
+   "locked": false,
+   "avatar_url": "https://secure.gravatar.com/avatar/adcd204e48241a6528220c7450334cc5ffab2ea1c6a89d3d0ada01d01ed2b49e?s=80&d=identicon",
+   "web_url": "https://gitlab.com/sytses"
+  },
+  "imported": false,
+  "imported_from": "none",
+  "author_username": "sytses"
+ }
+]

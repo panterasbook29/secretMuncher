@@ -1,0 +1,27 @@
+[
+ {
+  "_id": "621ffdd236468d709f1835cf",
+  "id": "huggingface/documentation-images",
+  "author": "huggingface",
+  "disabled": false,
+  "gated": false,
+  "lastModified": "2026-12-09T20:35:25.000Z",
+  "likes": 213,
+  "trendingScore": 3,
+  "private": false,
+  "sha": "38373b030ec8f7ed437e1bb829115c8e86990c8d",
+  "description": "\n\t\n\t\t\n\t\n\t\n\t\tThis dataset contains images used in the documentation of HuggingFace's libraries.\n\t\n\nHF Team: Please make sure you optimize the assets before uploading them.\nMy favorite tool for this is https://tinypng.com/.\n",
+  "downloads": 2846282,
+  "tags": [
+   "license:cc-by-nc-sa-4.0",
+   "size_categories:n<1K",
+   "format:imagefolder",
+   "modality:image",
+   "library:datasets",
+   "library:mlcroissant",
+   "region:us"
+  ],
+  "createdAt": "2022-03-02T23:29:22.000Z",
+  "key": ""
+ }
+]

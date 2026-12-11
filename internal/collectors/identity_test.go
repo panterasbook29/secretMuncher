@@ -141,7 +141,7 @@ func TestIdentityResolution(t *testing.T) {
 	defer srv.Close()
 	oldWeb, oldGrav, oldForges := GitHubWeb, GravatarBase, ForgeBases
 	GitHubWeb, GravatarBase = srv.URL+"/web/", srv.URL+"/gravatar"
-	ForgeBases.GitLab, ForgeBases.HuggingFace = srv.URL, srv.URL+"/hf"
+	ForgeBases.GitLab, ForgeBases.HuggingFace, ForgeBases.Codeberg = srv.URL, srv.URL+"/hf", srv.URL+"/cb"
 	defer func() { GitHubWeb, GravatarBase, ForgeBases = oldWeb, oldGrav, oldForges }()
 
 	t.Setenv("GITLAB_TOKEN", "test")

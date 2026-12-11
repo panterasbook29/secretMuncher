@@ -1,0 +1,113 @@
+[
+ {
+  "id": 271120526,
+  "user_id": 23304,
+  "op_type": "close_issue",
+  "act_user_id": 95575,
+  "act_user": {
+   "id": 95575,
+   "login": "example-user-3"
+  },
+  "repo_id": 124972,
+  "repo": {
+   "id": 124972,
+   "full_name": "forgejo-contrib/forgejo-cli",
+   "html_url": "https://codeberg.org/forgejo-contrib/forgejo-cli",
+   "clone_url": "https://codeberg.org/forgejo-contrib/forgejo-cli.git",
+   "fork": false,
+   "private": false
+  },
+  "comment_id": 29570987,
+  "comment": {
+   "id": 29570987,
+   "html_url": "https://codeberg.org/forgejo-contrib/forgejo-cli/issues/802#issuecomment-29570987",
+   "pull_request_url": "",
+   "issue_url": "https://codeberg.org/forgejo-contrib/forgejo-cli/issues/802",
+   "user": null,
+   "original_author": "",
+   "original_author_id": 0,
+   "body": "",
+   "assets": [],
+   "created_at": "2026-12-10T10:53:13+01:00",
+   "updated_at": "2026-12-10T10:53:13+01:00"
+  },
+  "ref_name": "",
+  "is_private": false,
+  "content": "[\"802\",\"\"]",
+  "created": "2026-12-10T10:53:13+01:00"
+ },
+ {
+  "id": 271120463,
+  "user_id": 23304,
+  "op_type": "comment_issue",
+  "act_user_id": 95575,
+  "act_user": {
+   "id": 95575,
+   "login": "example-user-3"
+  },
+  "repo_id": 124972,
+  "repo": {
+   "id": 124972,
+   "full_name": "forgejo-contrib/forgejo-cli",
+   "html_url": "https://codeberg.org/forgejo-contrib/forgejo-cli",
+   "clone_url": "https://codeberg.org/forgejo-contrib/forgejo-cli.git",
+   "fork": false,
+   "private": false
+  },
+  "comment_id": 29570984,
+  "comment": {
+   "id": 29570984,
+   "html_url": "https://codeberg.org/forgejo-contrib/forgejo-cli/issues/802#issuecomment-29570984",
+   "pull_request_url": "",
+   "issue_url": "https://codeberg.org/forgejo-contrib/forgejo-cli/issues/802",
+   "user": null,
+   "original_author": "",
+   "original_author_id": 0,
+   "body": "Closing due to AI generated issue text.",
+   "assets": [],
+   "created_at": "2026-12-10T10:53:12+01:00",
+   "updated_at": "2026-12-10T10:53:12+01:00"
+  },
+  "ref_name": "",
+  "is_private": false,
+  "content": "[\"802\",\"Closing due to AI generated issue text.\"]",
+  "created": "2026-12-10T10:53:13+01:00"
+ },
+ {
+  "id": 271119449,
+  "user_id": 23304,
+  "op_type": "close_pull_request",
+  "act_user_id": 95575,
+  "act_user": {
+   "id": 95575,
+   "login": "example-user-3"
+  },
+  "repo_id": 124972,
+  "repo": {
+   "id": 124972,
+   "full_name": "forgejo-contrib/forgejo-cli",
+   "html_url": "https://codeberg.org/forgejo-contrib/forgejo-cli",
+   "clone_url": "https://codeberg.org/forgejo-contrib/forgejo-cli.git",
+   "fork": false,
+   "private": false
+  },
+  "comment_id": 29570966,
+  "comment": {
+   "id": 29570966,
+   "html_url": "https://codeberg.org/forgejo-contrib/forgejo-cli/pulls/804#issuecomment-29570966",
+   "pull_request_url": "https://codeberg.org/forgejo-contrib/forgejo-cli/pulls/804",
+   "issue_url": "",
+   "user": null,
+   "original_author": "",
+   "original_author_id": 0,
+   "body": "",
+   "assets": [],
+   "created_at": "2026-12-10T10:52:55+01:00",
+   "updated_at": "2026-12-10T10:52:55+01:00"
+  },
+  "ref_name": "",
+  "is_private": false,
+  "content": "[\"804\",\"\"]",
+  "created": "2026-12-10T10:52:56+01:00"
+ }
+]

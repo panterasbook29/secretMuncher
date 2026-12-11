@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -22,6 +23,78 @@ type Config struct {
 	// Profile tunes triage for the target, e.g. "training" for companies that
 	// publish lab, course and CTF material (see report.ProfileTraining).
 	Profile string `json:"profile,omitempty"`
+	// Active is the rules-of-engagement switch for requests to the assessed
+	// company's own hosts (other than the homepage crawl). Off by default.
+	Active bool `json:"active,omitempty"`
+	// Sources turns collector sources on or off. A source missing from the map
+	// keeps its default (on).
+	Sources map[string]bool `json:"sources,omitempty"`
+	// RoE is the absolute path of an optional roe.json (see LoadRoE).
+	RoE string `json:"roe,omitempty"`
+}
+
+// SourceEnabled reports whether the operator left a source on. Sources are on
+// unless --disable named them.
+func (c Config) SourceEnabled(name string) bool {
+	if on, ok := c.Sources[name]; ok {
+		return on
+	}
+	return true
+}
+
+// SetSources applies --enable and --disable to the config. Every name must be
+// in known (the sources collectors declare), so a typo cannot silently leave a
+// source on. It reports whether the config changed.
+func (c *Config) SetSources(enable, disable, known []string) (bool, error) {
+	ok := map[string]bool{}
+	for _, k := range known {
+		ok[k] = true
+	}
+	want := map[string]bool{}
+	for _, list := range []struct {
+		flag  string
+		names []string
+		on    bool
+	}{{"--enable", enable, true}, {"--disable", disable, false}} {
+		for _, n := range list.names {
+			n = strings.TrimSpace(n)
+			if !ok[n] {
+				return false, fmt.Errorf("%s %q: unknown source, want one of: %s", list.flag, n, knownList(known))
+			}
+			if prev, seen := want[n]; seen && prev != list.on {
+				return false, fmt.Errorf("source %q is in both --enable and --disable", n)
+			}
+			want[n] = list.on
+		}
+	}
+	changed := false
+	for n, on := range want {
+		if cur, set := c.Sources[n]; set && cur == on {
+			continue
+		}
+		if c.Sources == nil {
+			c.Sources = map[string]bool{}
+		}
+		c.Sources[n] = on
+		changed = true
+	}
+	return changed, nil
+}
+
+func knownList(known []string) string {
+	if len(known) == 0 {
+		return "(no collector declares a source yet)"
+	}
+	seen := map[string]bool{}
+	var s []string
+	for _, k := range known {
+		if !seen[k] {
+			seen[k] = true
+			s = append(s, k)
+		}
+	}
+	sort.Strings(s)
+	return strings.Join(s, ", ")
 }
 
 // Dir is an opened run directory.

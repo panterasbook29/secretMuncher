@@ -27,6 +27,7 @@ import (
 
 	"github.com/panterasbook29/secretMuncher/internal/engine"
 	"github.com/panterasbook29/secretMuncher/internal/github"
+	"github.com/panterasbook29/secretMuncher/internal/gitx"
 	"github.com/panterasbook29/secretMuncher/internal/locctx"
 	"github.com/panterasbook29/secretMuncher/internal/scan"
 	"github.com/panterasbook29/secretMuncher/internal/store"
@@ -72,7 +73,7 @@ func TestMirrorAndScan(t *testing.T) {
 	ctx := context.Background()
 
 	// A blobless mirror (from git_authors) is upgraded in place.
-	dst := MirrorPath(env, "gist", "abc123")
+	dst := mustMirrorPath(t, env, "gist", "abc123")
 	if err := Mirror(ctx, dst, "file://"+src); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestMirrorAndScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Gists have no PRs; fetch PR heads here the way company repos get them.
-	if err := MirrorFull(ctx, dst, "file://"+src, true, "main"); err != nil {
+	if err := MirrorFull(ctx, dst, "file://"+src, []string{pullRefspec}, "main", gitx.Opts{}); err != nil {
 		t.Fatal(err)
 	}
 	if isPartial(ctx, dst) || hasPromisorPack(dst) {
@@ -220,7 +221,7 @@ func TestScopeUpgradeRequeues(t *testing.T) {
 	if _, err := out.Entity(KRepo, "github", "jdoe/tool", "", map[string]any{"mirror": "full", "mirrored_scope": ScopeWorkEmail}); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range mirrorJobs {
+	for _, c := range mirrorJobsFor(repo) {
 		if err := s.StartJob(c, rid); err != nil {
 			t.Fatal(err)
 		}
@@ -235,7 +236,7 @@ func TestScopeUpgradeRequeues(t *testing.T) {
 	if RepoScope(repo) != ScopeEmployee || str(repo.Data, "mirror") != "stale" {
 		t.Fatalf("scope %q mirror %q, want employee/stale", RepoScope(repo), str(repo.Data, "mirror"))
 	}
-	for _, c := range mirrorJobs {
+	for _, c := range mirrorJobsFor(repo) {
 		if st, _, _ := s.JobState(c, rid); st != "" {
 			t.Errorf("%s job not reset: %q", c, st)
 		}
@@ -500,8 +501,8 @@ func TestLocateFindingsCtx(t *testing.T) {
 	}, "fork commit")
 	commitFiles(t, fork, map[string][]byte{"bin/old.zip": zipOf(t, "cfg.ini", "rotated\n")}, "rotate")
 
-	forkDst := MirrorPath(env, "github", "jdoe/up")
-	if err := MirrorFull(ctx, forkDst, "file://"+fork, false, "main"); err != nil {
+	forkDst := mustMirrorPath(t, env, "github", "jdoe/up")
+	if err := MirrorFull(ctx, forkDst, "file://"+fork, nil, "main", gitx.Opts{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.UpsertEntity(KRepo, "github", "acme/up", "acme/up", map[string]any{"scope": ScopeCompany}, 0); err != nil {
@@ -623,8 +624,8 @@ func TestLocateFindingsCtx(t *testing.T) {
 
 	// The parent gets mirrored later; the backfill captures new findings and
 	// records which fork commits are upstream.
-	upDst := MirrorPath(env, "github", "acme/up")
-	if err := MirrorFull(ctx, upDst, "file://"+up, false, "main"); err != nil {
+	upDst := mustMirrorPath(t, env, "github", "acme/up")
+	if err := MirrorFull(ctx, upDst, "file://"+up, nil, "main", gitx.Opts{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.UpsertEntity(KRepo, "github", "acme/up", "", map[string]any{"mirror": "full", "mirror_path": upDst}, 0); err != nil {

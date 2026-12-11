@@ -2,6 +2,7 @@ package collectors
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -123,30 +124,35 @@ func addShared(s *store.Store, p, a int64, feature, value string, pts float64) e
 	return s.AddMatch(store.Match{PersonID: p, AccountID: a, Collector: sharedReposCollector, Feature: feature, Value: value, Points: pts})
 }
 
-// workRepoIndex maps a company address to the GitHub repos commit search found
-// its commits in (employee_commit_with_company_email), each loaded once.
+// workRepoIndex maps a company address to the GitHub repos where it is an
+// allowed author (an authorFeatures evidence row from any collector: commit
+// search, git_identities, GH Archive, package artifacts), each loaded once.
 type workRepoIndex map[string][]store.Entity
 
 func loadWorkRepos(env *engine.Env) (workRepoIndex, error) {
-	evs, err := env.Store.EvidenceByCollector("gh_commit_email")
+	repos, err := env.Store.Entities(KRepo)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("work repos: %w", err)
 	}
 	idx := workRepoIndex{}
-	repos := map[int64]store.Entity{}
-	for _, ev := range evs {
-		if ev.Feature != "employee_commit_with_company_email" {
+	for _, r := range repos {
+		if r.Platform != "github" {
 			continue
 		}
-		r, ok := repos[ev.EntityID]
-		if !ok {
-			if r, err = env.Store.Entity(ev.EntityID); err != nil {
+		evs, err := env.Store.Evidence(r.ID)
+		if err != nil {
+			return nil, fmt.Errorf("work repos: evidence of %s: %w", r.Key, err)
+		}
+		seen := map[string]bool{}
+		for _, ev := range evs {
+			if _, ok := authorFeatures[ev.Feature]; !ok {
 				continue
 			}
-			repos[ev.EntityID] = r
-		}
-		if r.Platform == "github" {
-			idx[ev.Value] = append(idx[ev.Value], r)
+			addr := normOrLower(ev.Value)
+			if !seen[addr] {
+				seen[addr] = true
+				idx[addr] = append(idx[addr], r)
+			}
 		}
 	}
 	return idx, nil

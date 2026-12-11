@@ -239,7 +239,11 @@ func TestCpPEMRobust(t *testing.T) {
 	if got := cpAdjSummary(pemAdjs(Signals{Rule: "private-key", Secret: many}, ClassSpecific)); !cpSame(got, []string{"-4:PEM markers without key body (unverified)"}) {
 		t.Errorf("many BEGIN markers: %q", got)
 	}
-	if d := time.Since(start); d > 20*time.Second {
+	limit := 20 * time.Second
+	if raceDetector {
+		limit *= 10
+	}
+	if d := time.Since(start); d > limit {
 		t.Errorf("PEM parsing took %v: not linear", d)
 	}
 }

@@ -13,7 +13,8 @@ import (
 // the run database, so ranking is deterministic and re-runs on old runs.
 type Signals struct {
 	Rule     string // scanner rule or TruffleHog detector name
-	Scanner  string // "gitleaks" or "trufflehog"
+	Scanner  string // "gitleaks", "trufflehog" or "kingfisher"
+	Source   string // SourceGit ("" counts as git too), else the artifact kind of a synthetic repo (npm, pypi, gha, ...)
 	Secret   string // the raw value (never printed)
 	Match    string // gitleaks match text, "" for TruffleHog
 	File     string // repo-relative path
@@ -31,7 +32,8 @@ type Signals struct {
 	ParentInScope bool
 	// ParentHasHash: the parent repo has a finding with this secret.
 	ParentHasHash bool
-	// Scanners: how many scanners reported this secret (per group key).
+	// Scanners: how many scanner families reported this secret (per group
+	// key, see ScannerFamily).
 	Scanners int
 	// CommitHas40: another finding in the same repo and commit has a 40-char
 	// [A-Za-z0-9/+] value or a TruffleHog AWS detector (AWS secret key nearby).
@@ -116,6 +118,7 @@ func isLive(s Signals) bool {
 
 // Rank scores one location. Higher is more worth a human's time.
 func Rank(s Signals) Ranked {
+	s.Rule = CanonRule(s.Rule)
 	r := Ranked{Class: DetectorClass(s.Rule, s.Scanner, s.Secret)}
 	add := func(p float64, reason string) {
 		r.Score += p
@@ -145,7 +148,7 @@ func Rank(s Signals) Ranked {
 		add(1, "employee repo")
 	}
 	if s.InHead {
-		add(1, "still in HEAD")
+		add(1, artHeadReason(s.Source))
 	}
 
 	var adjs []Adj

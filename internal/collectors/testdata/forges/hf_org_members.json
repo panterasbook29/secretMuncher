@@ -1,0 +1,18 @@
+[
+ {
+  "avatarUrl": "/avatars/0.svg",
+  "fullname": "Example User 1",
+  "isPro": false,
+  "user": "example-user-1",
+  "type": "user",
+  "_id": "000000000000000000000000"
+ },
+ {
+  "avatarUrl": "/avatars/0.svg",
+  "fullname": "Example User 2",
+  "isPro": false,
+  "user": "example-user-2",
+  "type": "user",
+  "_id": "000000000000000000000001"
+ }
+]

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -75,7 +76,12 @@ func (r *ctxReader) tree(rev, dir string) *gitTree {
 			if !ok || len(f) < 4 {
 				continue
 			}
-			size, _ := strconv.ParseInt(f[3], 10, 64) // "-" for trees and submodules
+			size, err := strconv.ParseInt(f[3], 10, 64) // "-" for trees and submodules
+			if err != nil && f[1] == "blob" {
+				// git prints BAD for a blob that is not local (a partial
+				// mirror): its size, and so its content, is unknown.
+				size = -1
+			}
 			t.names = append(t.names, name)
 			t.entries[name] = treeEntry{typ: f[1], oid: f[2], size: size}
 		}
@@ -114,7 +120,9 @@ func (r *ctxReader) sibling(rev, dir string) func(string) ([]byte, bool) {
 			return nil, false
 		}
 		e, ok := t.entries[name]
-		if !ok || e.typ != "blob" || e.size > siblingMaxBytes {
+		// A sibling that is not local cannot be read here and is never
+		// fetched. locctx has no "unknown" answer, so it reads as absent.
+		if !ok || e.typ != "blob" || e.size < 0 || e.size > siblingMaxBytes {
 			return nil, false
 		}
 		if b, ok := r.small[e.oid]; ok {
@@ -199,7 +207,9 @@ func parentMirror(env *engine.Env, e store.Entity) string {
 func mirrorDir(env *engine.Env, e store.Entity) string {
 	cands := []string{str(e.Data, "mirror_path")}
 	if env != nil {
-		cands = append(cands, MirrorPath(env, e.Platform, e.Key))
+		if p, err := MirrorPath(env, e.Platform, e.Key); err == nil {
+			cands = append(cands, p)
+		}
 	}
 	for _, c := range cands {
 		if isBareRepo(c) {
@@ -254,8 +264,10 @@ func captureCtx(ctx context.Context, env *engine.Env, e store.Entity, fs []store
 		switch {
 		case !ok || en.typ != "blob":
 			items[i].state = locctx.KindMissing
-		case en.size > maxBlobBytes:
-			items[i].state, items[i].oid = locctx.KindTooBig, en.oid // not read; the id still serves R31
+		case en.size > maxBlobBytes || en.size < 0:
+			// Not read: too big, or not local in a partial mirror (unknown,
+			// not missing). The id still serves R31.
+			items[i].state, items[i].oid = locctx.KindTooBig, en.oid
 		default:
 			items[i].oid = en.oid
 		}
@@ -319,7 +331,7 @@ func captureCtx(ctx context.Context, env *engine.Env, e store.Entity, fs []store
 				// value the scanner decoded, as its base64 encodings. Never
 				// worse than the raw search; unknown when HEAD is unreadable.
 				inHead = -1
-				if h.size <= maxBlobBytes {
+				if h.size >= 0 && h.size <= maxBlobBytes {
 					if h.oid != headOID {
 						headOID, headRaw, headText = "", nil, ""
 						if b, err := r.blob(h.oid); err == nil {
@@ -353,7 +365,7 @@ func captureCtx(ctx context.Context, env *engine.Env, e store.Entity, fs []store
 				isNew, err := env.Store.AddFinding(store.Finding{
 					RepoID: f.RepoID, Scanner: f.Scanner, Rule: f.Rule, SecretHash: scan.Hash(block), Secret: block,
 					File: f.File, Commit: f.Commit, Author: f.Author, Email: f.Email, Date: f.Date, Line: line,
-					OnBranch: -1, InHead: -1, Extra: fmt.Sprintf(`{"rescued_from":"%d"}`, f.ID),
+					OnBranch: -1, InHead: -1, Extra: rescuedExtra(f),
 				})
 				if err != nil {
 					return added, err
@@ -414,7 +426,8 @@ func b64Core(enc *base64.Encoding, value string, k int) string {
 
 // BackfillCtx computes the triage context of findings that have none (runs
 // scanned before context capture existed, or an interrupted capture), for
-// every repo with a full mirror on disk, under the repo's mirror lock. It
+// every repo with a full or author-only mirror on disk, under the repo's
+// mirror lock (an author-only mirror is read without fetching). It
 // also records, for forks whose parent was mirrored after the fork's
 // findings got their context, whether each finding's commit is in the parent.
 func BackfillCtx(ctx context.Context, env *engine.Env) error {
@@ -456,8 +469,8 @@ func BackfillCtx(ctx context.Context, env *engine.Env) error {
 			return err
 		}
 		dir := mirrorDir(env, e)
-		if str(e.Data, "mirror") != "full" || dir == "" {
-			log.Debug("finding context: no full mirror", "repo", e.Key, "findings", need[id])
+		if !holdsWork(str(e.Data, "mirror")) || dir == "" {
+			log.Debug("finding context: no mirror", "repo", e.Key, "findings", need[id])
 			continue
 		}
 		data := make(map[string]any, len(e.Data))
@@ -522,4 +535,18 @@ func refreshInParent(ctx context.Context, env *engine.Env, byRepo map[int64][]st
 		}
 	}
 	return nil
+}
+
+// rescuedExtra is the Extra of a key rescued from finding f: where it came
+// from, plus the Kingfisher rule id of f, which decides its scanner family.
+func rescuedExtra(f store.Finding) string {
+	keep := map[string]any{"rescued_from": strconv.FormatInt(f.ID, 10)}
+	var src map[string]any
+	if json.Unmarshal([]byte(f.Extra), &src) == nil {
+		if v, ok := src[scan.MetaKFRule]; ok {
+			keep[scan.MetaKFRule] = v
+		}
+	}
+	b, _ := json.Marshal(keep)
+	return string(b)
 }

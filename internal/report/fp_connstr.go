@@ -94,6 +94,8 @@ func connAdjs(s Signals, class string) []Adj {
 		return connSQLServerAdjs(s)
 	case strings.HasPrefix(s.Rule, "curl-auth"):
 		return connCurlAdjs(s)
+	case strings.HasPrefix(s.Rule, connKFRulePrefix):
+		return connKFAdjs(s)
 	}
 	return nil
 }
@@ -117,6 +119,11 @@ func connURIAdjs(s Signals) []Adj {
 	if !ok {
 		return nil
 	}
+	return connJudge(c)
+}
+
+// connJudge applies R13 to parsed credentials and hosts.
+func connJudge(c connCreds) []Adj {
 	if connReSelfFake.MatchString(c.user) && connReSelfFake.MatchString(c.pass) {
 		return []Adj{{Reason: "self-declared fake credentials", Outcome: OutcomeNoise}}
 	}

@@ -59,9 +59,16 @@ var (
 )
 
 // pathAdjs: data and binary files, upstream commits in forks, vendored code,
-// test/template paths, CTF write-ups, training material (profile only).
+// test/template paths, CTF write-ups, training material (profile only), and
+// the artifact rules (fp_artifact.go).
 func pathAdjs(s Signals, class string) []Adj {
-	var out []Adj
+	out := artifactAdjs(s, class)
+	// R-L1: in CI logs the "path" is a workflow, job and step name. A step
+	// named "Run tests" is not a test file, and its secrets are the
+	// pipeline's real ones, so no path rule applies.
+	if s.Source == SourceGHA {
+		return out
+	}
 	generic := class == ClassGeneric
 	test := IsTestPath(s.File)
 	// The placeholder verdict reruns the sibling families: only when needed.
@@ -145,16 +152,24 @@ func TrainingMaterial(s Signals) bool {
 	return false
 }
 
-// pathDataFile is the full R6(a) test: IsDataFile's extensions, app packages
-// unless the value has a live format, and binary blobs (NUL bytes, not
-// UTF-16) unless they are office documents, databases or pcapng captures.
+// pathDataFile is the full R6(a) test: IsDataFile's extensions, app packages,
+// minified bundles and source maps unless the value has a live format, and
+// binary blobs (NUL bytes, not UTF-16) unless they are office documents,
+// databases or pcapng captures.
 // App packages are always binary, so their live-format exemption also
 // overrides the binary-blob arm.
 func pathDataFile(s Signals) bool {
+	ext := strings.ToLower(path.Ext(s.File))
+	// R-A1: a minified bundle or a source map is code, shipped in packages
+	// and committed builds. A live-format value there is a key baked into
+	// the build, worth the same look as anywhere else. Other values stay
+	// data-file hits.
+	if strings.HasSuffix(strings.ToLower(s.File), ".min.js") || ext == ".map" {
+		return !reStrongValue.MatchString(strings.TrimSpace(s.Secret))
+	}
 	if IsDataFile(s.File) {
 		return true
 	}
-	ext := strings.ToLower(path.Ext(s.File))
 	if pathAppPackages[ext] {
 		return !reStrongValue.MatchString(strings.TrimSpace(s.Secret))
 	}

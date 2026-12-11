@@ -1,0 +1,38 @@
+[
+ {
+  "id": 470642,
+  "web_url": "https://gitlab.com/groups/inkscape",
+  "name": "Inkscape",
+  "path": "inkscape",
+  "full_name": "Inkscape",
+  "full_path": "inkscape",
+  "parent_id": null,
+  "visibility": "public",
+  "created_at": "2016-02-07T21:59:26.475Z",
+  "description": "Inkscape - Draw freely\r\n\r\nGet started: https://inkscape.org\r\nFor reporting issues, please visit https://gitlab.com/inkscape/inbox/-/issues"
+ },
+ {
+  "id": 13643024,
+  "web_url": "https://gitlab.com/groups/inkscape3",
+  "name": "Inkscape",
+  "path": "inkscape3",
+  "full_name": "Inkscape",
+  "full_path": "inkscape3",
+  "parent_id": null,
+  "visibility": "public",
+  "created_at": "2021-10-06T16:58:05.703Z",
+  "description": ""
+ },
+ {
+  "id": 15458285,
+  "web_url": "https://gitlab.com/groups/inkscape5",
+  "name": "Inkscape",
+  "path": "inkscape5",
+  "full_name": "Inkscape",
+  "full_path": "inkscape5",
+  "parent_id": null,
+  "visibility": "public",
+  "created_at": "2022-01-16T19:12:39.198Z",
+  "description": ""
+ }
+]

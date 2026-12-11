@@ -1,0 +1,1 @@
+[{"name":"nuget.org-proxy","format":"nuget","type":"proxy","url":"http://localhost:8081/repository/nuget.org-proxy","size":495186797,"attributes":{"proxy":{"remoteUrl":"https://www.nuget.org/api/v2/"}}},{"name":"maven-releases","format":"maven2","type":"hosted","url":"http://localhost:8081/repository/maven-releases","size":385809438,"attributes":{}}]

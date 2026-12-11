@@ -1,0 +1,26 @@
+[
+ {
+  "id": "607a30d783dfa663caf39e06633721c8d4cfcd7e",
+  "title": "Adds the tokenizer configuration file (#80)",
+  "message": "\n\n\n- Adds tokenizer_config.json file (db6d57930088fb63e52c010bd9ac77c955ac55e7)\n\n",
+  "authors": [
+   {
+    "user": "example-user-1",
+    "avatar": "https://cdn-avatars.huggingface.co/v1/production/uploads/5e3aec01f55e2b62848a5217/PMKS0NNB4MJQlTSFzh918.jpeg"
+   }
+  ],
+  "date": "2024-02-19T10:57:45.000Z"
+ },
+ {
+  "id": "11c5a3d5811f50298f278a704980280950aedb10",
+  "title": "Adding ONNX file of this model (#60)",
+  "message": "\n\n\n- Adding ONNX file of this model (9411f419c589519e1a46c94ac7789ea20fd7c322)\n\n",
+  "authors": [
+   {
+    "user": "example-user-2",
+    "avatar": "https://cdn-avatars.huggingface.co/v1/production/uploads/1651743336129-624c60cba8ec93a7ac188b56.png"
+   }
+  ],
+  "date": "2023-06-30T02:19:43.000Z"
+ }
+]

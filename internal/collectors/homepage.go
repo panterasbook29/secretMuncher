@@ -7,8 +7,10 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/panterasbook29/secretMuncher/internal/engine"
+	"github.com/panterasbook29/secretMuncher/internal/fetch"
 	"github.com/panterasbook29/secretMuncher/internal/names"
 	"github.com/panterasbook29/secretMuncher/internal/people"
 	"github.com/panterasbook29/secretMuncher/internal/store"
@@ -32,6 +34,9 @@ var (
 )
 
 func (Homepage) Run(ctx context.Context, env *engine.Env, e store.Entity, out *engine.Out) error {
+	// Reading the public site is the one visit to the company's own hosts that
+	// needs no --active. Every other request to them is refused by the guard.
+	ctx = fetch.AllowHost(ctx)
 	fetched := 0
 	schemes := []string{"https://", "https://www.", "http://"}
 	for i, p := range homepagePaths {
@@ -72,7 +77,7 @@ func (Homepage) Run(ctx context.Context, env *engine.Env, e store.Entity, out *e
 
 // Link is a classified platform link.
 type Link struct {
-	Kind     string // social | org
+	Kind     string // social, org or account
 	Platform string
 	Handle   string
 }
@@ -153,21 +158,70 @@ func ClassifyLink(raw string) (Link, bool) {
 	case strings.HasSuffix(host, ".github.io"):
 		return Link{"org", "github", orgKey(strings.TrimSuffix(host, ".github.io"))}, true
 	case host == "gitlab.com":
-		if h := first(); h != "" && h != "users" && h != "explore" && h != "-" && h != "help" {
+		// GitLab's own group URLs are gitlab.com/groups/<path>.
+		h := first()
+		if strings.EqualFold(h, "groups") && len(parts) >= 2 {
+			h = parts[1]
+		}
+		if forgeHandle(h, reservedGitLab) {
 			return Link{"org", "gitlab", orgKey(h)}, true
 		}
 	case host == "huggingface.co":
-		if h := first(); h != "" && h != "models" && h != "datasets" && h != "spaces" && h != "docs" && h != "blog" {
+		if h := first(); forgeHandle(h, reservedHF) {
 			return Link{"org", "huggingface", orgKey(h)}, true
+		}
+	case host == "codeberg.org":
+		if h := first(); forgeHandle(h, reservedCodeberg) {
+			return Link{"org", "codeberg", orgKey(h)}, true
+		}
+	case host == "bitbucket.org":
+		if h := first(); forgeHandle(h, reservedBitbucket) {
+			return Link{"org", "bitbucket", orgKey(h)}, true
 		}
 	case host == "hub.docker.com" && len(parts) >= 2 && (parts[0] == "u" || parts[0] == "r" || parts[0] == "orgs"):
 		return Link{"org", "dockerhub", orgKey(parts[1])}, true
 	case host == "npmjs.com" && len(parts) >= 2 && parts[0] == "org":
-		return Link{"org", "npm", orgKey(parts[1])}, true
+		if h := parts[1]; forgeHandle(h, nil) {
+			return Link{"org", "npm", orgKey(h)}, true
+		}
 	case host == "npmjs.com" && len(parts) >= 1 && strings.HasPrefix(parts[0], "~"):
-		return Link{"org", "npm", orgKey(strings.TrimPrefix(parts[0], "~"))}, true
+		// npmjs.com/~<user> is a user page, not a scope (REVIEW C2).
+		if h := strings.TrimPrefix(parts[0], "~"); forgeHandle(h, nil) {
+			return Link{"account", "npm", orgKey(h)}, true
+		}
+	case host == "pypi.org" && len(parts) >= 2 && parts[0] == "user":
+		if h := parts[1]; forgeHandle(h, nil) {
+			return Link{"account", "pypi", orgKey(h)}, true
+		}
+	case host == "pypi.org" && len(parts) >= 2 && parts[0] == "org":
+		if h := parts[1]; forgeHandle(h, nil) {
+			return Link{"org", "pypi", orgKey(h)}, true
+		}
 	}
 	return Link{}, false
+}
+
+// Reserved first path segments of the forges: site pages, not owners. The
+// lists come from experience (forges SPEC 7) and are not a complete route list.
+var (
+	reservedGitLab = map[string]bool{"groups": true, "users": true, "explore": true, "-": true, "help": true,
+		"dashboard": true, "projects": true, "search": true, "api": true, "snippets": true}
+	reservedHF = map[string]bool{"models": true, "datasets": true, "spaces": true, "docs": true, "blog": true,
+		"organizations": true, "collections": true, "papers": true, "settings": true, "join": true, "login": true,
+		"pricing": true, "posts": true, "learn": true, "tasks": true, "enterprise": true, "api": true}
+	reservedCodeberg  = map[string]bool{"explore": true, "user": true, "api": true, "assets": true, "-": true}
+	reservedBitbucket = map[string]bool{"account": true, "dashboard": true, "product": true, "blog": true,
+		"site": true, "repo": true, "workspace": true}
+)
+
+// forgeHandle accepts a first path segment as an owner handle. No forge
+// allows white space or control characters in one, and a segment of only
+// spaces would become an empty key.
+func forgeHandle(h string, reserved map[string]bool) bool {
+	if h == "" || h == "." || h == ".." || reserved[strings.ToLower(h)] || strings.ContainsAny(h, "?=&") {
+		return false
+	}
+	return strings.IndexFunc(h, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0
 }
 
 func extractLinks(env *engine.Env, out *engine.Out, pageURL, body string) error {
@@ -185,8 +239,11 @@ func extractLinks(env *engine.Env, out *engine.Out, pageURL, body string) error 
 			continue
 		}
 		kind := KSocial
-		if l.Kind == "org" {
+		switch l.Kind {
+		case "org":
 			kind = KOrg
+		case "account":
+			kind = KAccount
 		}
 		id, err := out.Entity(kind, l.Platform, l.Handle, l.Handle, nil)
 		if err != nil {

@@ -26,6 +26,18 @@ import (
 // ErrNotFound is returned for 404s.
 var ErrNotFound = errors.New("not found")
 
+// ErrGone is returned by Redirect for 410: Actions logs or artifacts past
+// retention. It is terminal.
+var ErrGone = errors.New("gone")
+
+// ErrForbidden is returned by Redirect for 401 and for a 403 that is not a
+// rate limit, for example run logs requested without a token.
+var ErrForbidden = errors.New("forbidden")
+
+// ErrPageShape is returned by PaginateKey when a page is not an object whose
+// key holds an array. Treating it as an empty page would hide a gap.
+var ErrPageShape = errors.New("unexpected page shape")
+
 type quota struct {
 	remaining int
 	reset     time.Time
@@ -165,6 +177,15 @@ func (c *Client) update(t *token, h http.Header) {
 // Get performs GET path (relative to BaseURL, may include a query string).
 // It returns the raw response for 2xx, ErrNotFound for 404, and an error otherwise.
 func (c *Client) Get(ctx context.Context, path string) (*fetch.Response, error) {
+	return c.get(ctx, path, false)
+}
+
+// get is Get's token pick, quota update and retry loop. With redirect set,
+// redirects are not followed and a 3xx is returned as a success.
+func (c *Client) get(ctx context.Context, path string, redirect bool) (*fetch.Response, error) {
+	if redirect {
+		ctx = fetch.WithoutRedirects(ctx)
+	}
 	bucket := bucketFor(path)
 	full := path
 	if !strings.HasPrefix(path, "http") {
@@ -193,12 +214,17 @@ func (c *Client) Get(ctx context.Context, path string) (*fetch.Response, error) 
 		}
 		r, err := c.HTTP.Once(ctx, req)
 		if err != nil {
+			if fetch.Permanent(err) {
+				return nil, err
+			}
 			time.Sleep(time.Duration(1<<attempt) * time.Second)
 			continue
 		}
 		c.update(t, r.Header)
 		switch {
 		case r.Status >= 200 && r.Status < 300:
+			return r, nil
+		case redirect && r.Status >= 300 && r.Status < 400:
 			return r, nil
 		case r.Status == 404:
 			return r, ErrNotFound
@@ -265,6 +291,19 @@ type Page struct {
 // maxPages (0 = unlimited). Search endpoints are detected by their "items" wrapper.
 // It returns truncated=true when it stopped because of maxPages.
 func (c *Client) Paginate(ctx context.Context, path string, maxPages int, fn func(Page) error) (truncated bool, err error) {
+	return c.walk(ctx, path, maxPages, decodeListing, fn)
+}
+
+// PaginateKey walks a listing whose items sit under key in an object, as the
+// Actions endpoints return them: {"total_count": N, "workflow_runs": [...]}.
+// Page.Total is total_count, or -1 when absent. A page that is not an object,
+// lacks key, or holds something other than an array under key is
+// ErrPageShape. Paginate would read such a body as zero items.
+func (c *Client) PaginateKey(ctx context.Context, path, key string, maxPages int, fn func(Page) error) (truncated bool, err error) {
+	return c.walk(ctx, path, maxPages, func(body []byte, p *Page) error { return decodeKeyed(body, key, p) }, fn)
+}
+
+func (c *Client) walk(ctx context.Context, path string, maxPages int, decode func([]byte, *Page) error, fn func(Page) error) (bool, error) {
 	next := path
 	for n := 0; next != ""; n++ {
 		if maxPages > 0 && n >= maxPages {
@@ -275,19 +314,7 @@ func (c *Client) Paginate(ctx context.Context, path string, maxPages int, fn fun
 			return false, err
 		}
 		p := Page{Total: -1, URL: r.URL}
-		if len(bytes.TrimSpace(r.Body)) == 0 {
-			// 204 No Content (e.g. contributors of an empty repo)
-		} else if r.Body[0] == '{' {
-			var s struct {
-				Total      int               `json:"total_count"`
-				Incomplete bool              `json:"incomplete_results"`
-				Items      []json.RawMessage `json:"items"`
-			}
-			if err := json.Unmarshal(r.Body, &s); err != nil {
-				return false, err
-			}
-			p.Items, p.Total, p.Incomplete = s.Items, s.Total, s.Incomplete
-		} else if err := json.Unmarshal(r.Body, &p.Items); err != nil {
+		if err := decode(r.Body, &p); err != nil {
 			return false, err
 		}
 		if err := fn(p); err != nil {
@@ -299,6 +326,96 @@ func (c *Client) Paginate(ctx context.Context, path string, maxPages int, fn fun
 		}
 	}
 	return false, nil
+}
+
+// decodeListing reads a plain array or a search "items" wrapper.
+func decodeListing(body []byte, p *Page) error {
+	if len(bytes.TrimSpace(body)) == 0 {
+		// 204 No Content (e.g. contributors of an empty repo)
+		return nil
+	}
+	if body[0] == '{' {
+		var s struct {
+			Total      int               `json:"total_count"`
+			Incomplete bool              `json:"incomplete_results"`
+			Items      []json.RawMessage `json:"items"`
+		}
+		if err := json.Unmarshal(body, &s); err != nil {
+			return err
+		}
+		p.Items, p.Total, p.Incomplete = s.Items, s.Total, s.Incomplete
+		return nil
+	}
+	return json.Unmarshal(body, &p.Items)
+}
+
+func decodeKeyed(body []byte, key string, p *Page) error {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(body, &obj); err != nil || obj == nil {
+		return fmt.Errorf("%w: %s page is not a JSON object", ErrPageShape, key)
+	}
+	raw, ok := obj[key]
+	if !ok {
+		return fmt.Errorf("%w: key %q missing", ErrPageShape, key)
+	}
+	if t := bytes.TrimSpace(raw); len(t) == 0 || t[0] != '[' {
+		return fmt.Errorf("%w: key %q is not an array", ErrPageShape, key)
+	}
+	if err := json.Unmarshal(raw, &p.Items); err != nil {
+		return fmt.Errorf("%w: key %q: %v", ErrPageShape, key, err)
+	}
+	if t, ok := obj["total_count"]; ok {
+		if err := json.Unmarshal(t, &p.Total); err != nil {
+			p.Total = -1
+		}
+	}
+	return nil
+}
+
+// Redirect performs GET path without following the redirect and returns the
+// Location, resolved against the request URL. It is for endpoints that answer
+// with a short-lived signed link (Actions run logs, artifact zips).
+//
+// The location is a bearer capability: it appears in no error, and the
+// caller must not log or store it. Hand it to fetch.Download at once.
+// Errors: ErrGone for 410, ErrNotFound for 404, ErrForbidden for 401 and for
+// a 403 that is not a rate limit. Rate limits are handled as in Get.
+func (c *Client) Redirect(ctx context.Context, path string) (string, *fetch.Response, error) {
+	r, err := c.get(ctx, path, true)
+	if err != nil {
+		if r == nil || errors.Is(err, ErrNotFound) || errors.Is(err, fetch.ErrGiveUp) {
+			return "", r, err
+		}
+		switch r.Status {
+		case http.StatusGone:
+			return "", r, fmt.Errorf("%w: HTTP 410", ErrGone)
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return "", r, fmt.Errorf("%w: %w", ErrForbidden, err)
+		}
+		return "", r, err
+	}
+	if r.Status < 300 || r.Status >= 400 {
+		return "", r, fmt.Errorf("expected a redirect, got HTTP %d", r.Status)
+	}
+	loc := r.Header.Get("Location")
+	if loc == "" {
+		return "", r, fmt.Errorf("HTTP %d without a Location", r.Status)
+	}
+	base, err := url.Parse(r.URL)
+	if err != nil {
+		return "", r, fmt.Errorf("redirect: request url: %w", err)
+	}
+	u, err := base.Parse(loc)
+	if err != nil {
+		return "", r, errors.New("redirect: unparsable Location")
+	}
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return "", r, errors.New("redirect: Location is not http(s)")
+	}
+	if u.User != nil {
+		return "", r, fmt.Errorf("redirect: %w", fetch.ErrCredentialURL)
+	}
+	return u.String(), r, nil
 }
 
 // Q escapes a search query for use in a URL.

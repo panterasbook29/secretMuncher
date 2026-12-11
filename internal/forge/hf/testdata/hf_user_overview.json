@@ -1,0 +1,44 @@
+{
+ "_id": "5dd96eb166059660ed1ee413",
+ "avatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/5dd96eb166059660ed1ee413/NQtzmrDdbG0H8qkZvRyGk.jpeg",
+ "isPro": true,
+ "fullname": "Julien Chaumond",
+ "numModels": 53,
+ "numDatasets": 27,
+ "numSpaces": 52,
+ "numKernels": 0,
+ "numBuckets": 11,
+ "numDiscussions": 1892,
+ "numPapers": 8,
+ "numUpvotes": 1096,
+ "numLikes": 2116,
+ "numFollowers": 5410,
+ "numFollowing": 604,
+ "numFollowingOrgs": 349,
+ "orgs": [
+  {
+   "id": "635bf1ceca038892de04727e",
+   "name": "safetensors",
+   "fullname": "Safetensors",
+   "isEnterprise": null
+  },
+  {
+   "id": "5e67bd5b1009063689407478",
+   "name": "huggingface",
+   "fullname": "Hugging Face",
+   "isEnterprise": null
+  },
+  {
+   "id": "63878a485c68cf2713b9f0af",
+   "name": "ph-snps",
+   "fullname": "ph-snps",
+   "isEnterprise": null
+  }
+ ],
+ "user": "julien-c",
+ "type": "user",
+ "isFollowing": false,
+ "details": "<3 ML/AI for everyone, building products to propel communities fwd",
+ "primaryOrgAvatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/1583856921041-5dd96eb166059660ed1ee413.png",
+ "createdAt": "2019-11-23T17:38:57.000Z"
+}

@@ -1,0 +1,131 @@
+{
+  "objects": [
+    {
+      "downloads": {
+        "monthly": 420812911,
+        "weekly": 104572369
+      },
+      "dependents": "202",
+      "updated": "2026-12-09T21:10:26.619Z",
+      "searchScore": 92.12169,
+      "package": {
+        "name": "@octokit/types",
+        "keywords": [
+          "github",
+          "api",
+          "sdk",
+          "toolkit",
+          "typescript"
+        ],
+        "version": "19.0.0",
+        "description": "Shared TypeScript definitions for Octokit projects",
+        "sanitized_name": "@octokit/types",
+        "publisher": {
+          "email": "npm-oidc-no-reply@github.com",
+          "trustedPublisher": {
+            "oidcConfigId": "d8e75fb3-470f-4f99-81f2-aa7c16a99ba6",
+            "id": "github"
+          },
+          "username": "GitHub Actions"
+        },
+        "maintainers": [
+          {
+            "email": "security+octokitbot@github.com",
+            "username": "octokitbot"
+          },
+          {
+            "email": "gregor@martynus.net",
+            "username": "gr2m"
+          },
+          {
+            "email": "wolfy1339@outlook.com",
+            "username": "wolfy1339"
+          }
+        ],
+        "license": "MIT",
+        "date": "2026-12-05T23:04:45.528Z",
+        "links": {
+          "homepage": "https://github.com/octokit/types.ts#readme",
+          "repository": "git+https://github.com/octokit/types.ts.git",
+          "bugs": "https://github.com/octokit/types.ts/issues",
+          "npm": "https://www.npmjs.com/package/@octokit/types"
+        }
+      },
+      "score": {
+        "final": 92.12169,
+        "detail": {
+          "popularity": 1,
+          "quality": 1,
+          "maintenance": 1
+        }
+      },
+      "flags": {
+        "insecure": 0
+      }
+    },
+    {
+      "downloads": {
+        "monthly": 232020934,
+        "weekly": 57731609
+      },
+      "dependents": "12",
+      "updated": "2026-12-09T21:07:19.964Z",
+      "searchScore": 89.25986,
+      "package": {
+        "name": "@octokit/endpoint",
+        "keywords": [
+          "octokit",
+          "github",
+          "api",
+          "rest"
+        ],
+        "version": "11.0.6",
+        "description": "Turns REST API endpoints into generic request options",
+        "sanitized_name": "@octokit/endpoint",
+        "publisher": {
+          "email": "npm-oidc-no-reply@github.com",
+          "trustedPublisher": {
+            "oidcConfigId": "9a352551-9008-4c37-89d2-414da690cf68",
+            "id": "github"
+          },
+          "username": "GitHub Actions"
+        },
+        "maintainers": [
+          {
+            "email": "security+octokitbot@github.com",
+            "username": "octokitbot"
+          },
+          {
+            "email": "gregor@martynus.net",
+            "username": "gr2m"
+          },
+          {
+            "email": "wolfy1339@outlook.com",
+            "username": "wolfy1339"
+          }
+        ],
+        "license": "MIT",
+        "date": "2026-11-24T07:32:06.657Z",
+        "links": {
+          "homepage": "https://github.com/octokit/endpoint.js#readme",
+          "repository": "git+https://github.com/octokit/endpoint.js.git",
+          "bugs": "https://github.com/octokit/endpoint.js/issues",
+          "npm": "https://www.npmjs.com/package/@octokit/endpoint"
+        }
+      },
+      "score": {
+        "final": 89.25986,
+        "detail": {
+          "popularity": 1,
+          "quality": 1,
+          "maintenance": 1
+        }
+      },
+      "flags": {
+        "insecure": 0
+      }
+    }
+  ],
+  "total": 403,
+  "time": "2026-12-10T10:49:36.333Z"
+}

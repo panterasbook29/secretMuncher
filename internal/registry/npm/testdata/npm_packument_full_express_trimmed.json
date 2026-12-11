@@ -1,0 +1,240 @@
+{
+  "_id": "express",
+  "name": "express",
+  "dist-tags": {
+    "latest-4": "4.22.3",
+    "latest": "5.3.0"
+  },
+  "maintainers": [
+    {
+      "name": "wesleytodd",
+      "email": "wes@wesleytodd.com"
+    },
+    {
+      "name": "jonchurch",
+      "email": "npm@jonchurch.com"
+    },
+    {
+      "name": "ctcpip",
+      "email": "c@labsector.com"
+    },
+    {
+      "name": "ulisesgascon",
+      "email": "ulisesgascondev@gmail.com"
+    },
+    {
+      "name": "sheplu",
+      "email": "jean.burellier@gmail.com"
+    }
+  ],
+  "author": {
+    "name": "TJ Holowaychuk",
+    "email": "tj@vision-media.ca"
+  },
+  "repository": {
+    "url": "git+https://github.com/expressjs/express.git",
+    "type": "git"
+  },
+  "homepage": "https://expressjs.com/",
+  "time": {
+    "created": "2010-12-29T19:38:25.450Z",
+    "modified": "2026-11-07T17:35:30.254Z",
+    "1.0.0": "2010-12-29T19:38:25.450Z",
+    "5.1.0": "2025-03-31T14:01:22.509Z",
+    "5.3.0": "2026-10-09T12:56:54.505Z"
+  },
+  "versions": {
+    "1.0.0": {
+      "name": "express",
+      "version": "1.0.0",
+      "author": {
+        "name": "TJ Holowaychuk",
+        "email": "tj@vision-media.ca"
+      },
+      "_id": "express@1.0.0",
+      "bin": {
+        "express": "./bin/express"
+      },
+      "dist": {
+        "shasum": "48a43d78a96eb9232f631d23cc8de8f854d8e0e9",
+        "tarball": "https://registry.npmjs.org/express/-/express-1.0.0.tgz",
+        "integrity": "sha512-AN8xILDGhFQ9NbbEs2ebaqTFbjaF3ycdd1mOvlfZJoSZ8f/KMqPPKNuN6JX3KQYT2oIPPQvyGQZU4cwHkavgMA==",
+        "signatures": [
+          {
+            "sig": "MEYCIQDCV9SskQHC3nGigkCApLMvGIwg4z8eyOXJQhmH0Nq2SgIhAJddBia9AOVOVXY1UjqK4L0WtaklA4IusbBy9Df81U8e",
+            "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+          }
+        ]
+      },
+      "engines": {
+        "node": ">= 0.2.0"
+      },
+      "deprecated": "express 1.x series is deprecated",
+      "_npmVersion": "0.2.7-3",
+      "description": "Sinatra inspired web development framework",
+      "directories": {
+        "lib": "./lib/express"
+      },
+      "_nodeVersion": "v0.2.4",
+      "_nodeSupported": true
+    },
+    "5.1.0": {
+      "name": "express",
+      "version": "5.1.0",
+      "author": {
+        "name": "TJ Holowaychuk",
+        "email": "tj@vision-media.ca"
+      },
+      "license": "MIT",
+      "_id": "express@5.1.0",
+      "maintainers": [
+        {
+          "name": "wesleytodd",
+          "email": "wes@wesleytodd.com"
+        },
+        {
+          "name": "jonchurch",
+          "email": "npm@jonchurch.com"
+        },
+        {
+          "name": "ctcpip",
+          "email": "c@labsector.com"
+        },
+        {
+          "name": "sheplu",
+          "email": "jean.burellier@gmail.com"
+        }
+      ],
+      "homepage": "https://expressjs.com/",
+      "bugs": {
+        "url": "https://github.com/expressjs/express/issues"
+      },
+      "dist": {
+        "shasum": "d31beaf715a0016f0d53f47d3b4d7acf28c75cc9",
+        "tarball": "https://registry.npmjs.org/express/-/express-5.1.0.tgz",
+        "fileCount": 11,
+        "integrity": "sha512-DT9ck5YIRU+8GYzzU5kT3eHGA5iL+1Zd0EutOmTE9Dtk+Tvuzd23VBU+ec7HPNSTxXYO55gPV/hq4pSBJDjFpA==",
+        "signatures": [
+          {
+            "sig": "MEUCIAYGANhLhreKEaT/rA9vMs2iwa89ddVCaWXMWR3FO9kjAiEAg8L/49srcYLWhUyimf7TKgEYIhru9nYpaScPEe0uddI=",
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+          }
+        ],
+        "unpackedSize": 197014
+      },
+      "engines": {
+        "node": ">= 18"
+      },
+      "funding": {
+        "url": "https://opencollective.com/express",
+        "type": "opencollective"
+      },
+      "gitHead": "cd7d4397c398a3f3ecadeaf9ef6ac1377bd414c4",
+      "_npmUser": {
+        "name": "wesleytodd",
+        "email": "wes@wesleytodd.com"
+      },
+      "repository": {
+        "url": "git+https://github.com/expressjs/express.git",
+        "type": "git"
+      },
+      "_npmVersion": "10.9.2",
+      "description": "Fast, unopinionated, minimalist web framework",
+      "directories": {},
+      "_nodeVersion": "23.5.0",
+      "_hasShrinkwrap": false,
+      "_npmOperationalInternal": {
+        "tmp": "tmp/express_5.1.0_1743429682300_0.5309950715369149",
+        "host": "s3://npm-registry-packages-npm-production"
+      }
+    },
+    "5.3.0": {
+      "name": "express",
+      "version": "5.3.0",
+      "author": {
+        "name": "TJ Holowaychuk",
+        "email": "tj@vision-media.ca"
+      },
+      "license": "MIT",
+      "_id": "express@5.3.0",
+      "maintainers": [
+        {
+          "name": "wesleytodd",
+          "email": "wes@wesleytodd.com"
+        },
+        {
+          "name": "jonchurch",
+          "email": "npm@jonchurch.com"
+        },
+        {
+          "name": "ctcpip",
+          "email": "c@labsector.com"
+        },
+        {
+          "name": "ulisesgascon",
+          "email": "ulisesgascondev@gmail.com"
+        },
+        {
+          "name": "sheplu",
+          "email": "jean.burellier@gmail.com"
+        }
+      ],
+      "homepage": "https://expressjs.com/",
+      "bugs": {
+        "url": "https://github.com/expressjs/express/issues"
+      },
+      "dist": {
+        "shasum": "ab72dace89c50c8417bd3f865dad0b4fd1ca1c73",
+        "tarball": "https://registry.npmjs.org/express/-/express-5.3.0.tgz",
+        "fileCount": 10,
+        "integrity": "sha512-qCqy1xSoaugxOD4IVHb1ZWdkvCF2W3aE2okKouWj8VwJ+ztskSiXoBnCSJqfKT+cVPJhuJqe9YLbY425+Zh00g==",
+        "signatures": [
+          {
+            "sig": "MEQCICHxm5Q3ouMkRSvPzBL4cd1e1inNV4jvmEskclN0pLl5AiAA2D5Tc8x4V1F3mmyvA+cVgJs6yQiGwONT44JG+yX29A==",
+            "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+          }
+        ],
+        "attestations": {
+          "url": "https://registry.npmjs.org/-/npm/v1/attestations/express@5.3.0",
+          "provenance": {
+            "predicateType": "https://slsa.dev/provenance/v1"
+          }
+        },
+        "unpackedSize": 76638
+      },
+      "engines": {
+        "node": ">= 18"
+      },
+      "funding": {
+        "url": "https://opencollective.com/express",
+        "type": "opencollective"
+      },
+      "gitHead": "cf6722bf89a86905281d9160b6482e08166b5ef0",
+      "_npmUser": {
+        "name": "GitHub Actions",
+        "email": "npm-oidc-no-reply@github.com",
+        "approver": {
+          "name": "ulisesgascon",
+          "email": "ulisesgascondev@gmail.com"
+        },
+        "trustedPublisher": {
+          "id": "github",
+          "oidcConfigId": "99dba195-afaa-4d25-9fac-f714da8caf90"
+        }
+      },
+      "repository": {
+        "url": "git+https://github.com/expressjs/express.git",
+        "type": "git"
+      },
+      "_npmVersion": "12.2.0",
+      "description": "Fast, unopinionated, minimalist web framework",
+      "directories": {},
+      "_nodeVersion": "24.21.0",
+      "_hasShrinkwrap": false,
+      "_npmOperationalInternal": {
+        "tmp": "tmp/express_5.3.0_1791550614422_0.04189865239028845",
+        "host": "s3://npm-registry-packages-npm-production"
+      }
+    }
+  }
+}

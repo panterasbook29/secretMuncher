@@ -1,0 +1,23 @@
+[
+ {
+  "key": "ansible-local",
+  "description": "",
+  "type": "LOCAL",
+  "url": "https://releases.jfrog.io/artifactory/ansible-local",
+  "packageType": "Ansible"
+ },
+ {
+  "key": "artifactory-cli-go",
+  "description": "Artifactory cil go client",
+  "type": "LOCAL",
+  "url": "https://releases.jfrog.io/artifactory/artifactory-cli-go",
+  "packageType": "Generic"
+ },
+ {
+  "key": "artifactory-conda-local",
+  "description": "",
+  "type": "LOCAL",
+  "url": "https://releases.jfrog.io/artifactory/artifactory-conda-local",
+  "packageType": "Conda"
+ }
+]

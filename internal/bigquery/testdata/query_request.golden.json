@@ -1,0 +1,47 @@
+{
+  "query": "SELECT 1 FROM `githubarchive.month.*` WHERE _TABLE_SUFFIX BETWEEN '202401' AND '202401' AND STRPOS(LOWER(payload), @needle) \u003e 0",
+  "useLegacySql": false,
+  "parameterMode": "NAMED",
+  "queryParameters": [
+    {
+      "name": "domains",
+      "parameterType": {
+        "type": "ARRAY",
+        "arrayType": {
+          "type": "STRING"
+        }
+      },
+      "parameterValue": {
+        "arrayValues": [
+          {
+            "value": "example.com"
+          },
+          {
+            "value": "example.org"
+          }
+        ]
+      }
+    },
+    {
+      "name": "needle",
+      "parameterType": {
+        "type": "STRING"
+      },
+      "parameterValue": {
+        "value": "@example.com"
+      }
+    }
+  ],
+  "maximumBytesBilled": "1101004800",
+  "timeoutMs": 60000,
+  "maxResults": 10000,
+  "location": "US",
+  "formatOptions": {
+    "useInt64Timestamp": true
+  },
+  "requestId": "REQUEST-ID",
+  "labels": {
+    "muncher_request": "REQUEST-ID",
+    "tool": "muncher"
+  }
+}

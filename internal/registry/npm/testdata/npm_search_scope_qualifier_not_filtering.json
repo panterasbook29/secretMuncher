@@ -1,0 +1,14 @@
+{
+  "total": 67129,
+  "note": "text=scope:@octokit size=250: 203 of 250 results are NOT @octokit/ packages; the qualifier does not filter",
+  "names": [
+    "@octokit/plugin-rest-endpoint-methods",
+    "@octokit/plugin-paginate-rest",
+    "@octokit/core",
+    "@octokit/plugin-enterprise-rest",
+    "@octokit/auth-token",
+    "@octokit/plugin-request-log",
+    "@octokit/types",
+    "@octokit/endpoint"
+  ]
+}

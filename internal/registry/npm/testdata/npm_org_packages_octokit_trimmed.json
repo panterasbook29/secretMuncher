@@ -1,0 +1,12 @@
+{
+  "@octokit/fixtures": "write",
+  "@octokit/fixtures-server": "write",
+  "@octokit/webhooks": "write",
+  "@octokit/rest": "write",
+  "@octokit/routes": "write",
+  "@octokit/graphql-schema": "write",
+  "@octokit/endpoint": "write",
+  "@octokit/request": "write",
+  "@octokit/plugin-scim": "write",
+  "@octokit/app": "write"
+}

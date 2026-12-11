@@ -1,5 +1,10 @@
 package store
 
+import (
+	"errors"
+	"fmt"
+)
+
 // Finding is one secret location reported by a scanner.
 type Finding struct {
 	ID         int64
@@ -101,25 +106,50 @@ func (s *Store) ContextCounts() (map[string]int, error) {
 	return out, rows.Err()
 }
 
-// MirrorStats counts the repos with a full mirror by the scope they were
-// mirrored under, and their total size in KB (GitHub's size, an estimate).
-func (s *Store) MirrorStats() (count map[string]int, totalKB float64, err error) {
-	rows, err := s.db.Query(`SELECT COALESCE(json_extract(data,'$.mirrored_scope'),''), COUNT(*), COALESCE(SUM(json_extract(data,'$.size_kb')),0)
-		FROM entity WHERE kind='repo' AND json_extract(data,'$.mirror_path') IS NOT NULL GROUP BY 1`)
+// MirrorClass groups mirrors for the run-wide budget.
+type MirrorClass struct {
+	Scope    string // data.mirrored_scope
+	Platform string
+	Artifact bool // data.artifact is set: a synthetic repo
+}
+
+// MirrorStats counts the repos with a mirror on disk (mirror_path set) by
+// class, and their total size in KB: the measured disk_kb, else the platform's
+// size_kb estimate.
+func (s *Store) MirrorStats() (count map[MirrorClass]int, totalKB float64, err error) {
+	rows, err := s.db.Query(`SELECT COALESCE(json_extract(data,'$.mirrored_scope'),''), platform,
+		COALESCE(json_extract(data,'$.artifact'),'') <> '', COUNT(*),
+		COALESCE(SUM(COALESCE(json_extract(data,'$.disk_kb'), json_extract(data,'$.size_kb'))),0)
+		FROM entity WHERE kind='repo' AND json_extract(data,'$.mirror_path') IS NOT NULL GROUP BY 1, 2, 3`)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer rows.Close()
-	count = map[string]int{}
+	count = map[MirrorClass]int{}
 	for rows.Next() {
-		var scope string
+		var c MirrorClass
 		var n int
 		var kb float64
-		if err := rows.Scan(&scope, &n, &kb); err != nil {
+		if err := rows.Scan(&c.Scope, &c.Platform, &c.Artifact, &n, &kb); err != nil {
 			return nil, 0, err
 		}
-		count[scope] += n
+		count[c] += n
 		totalKB += kb
 	}
 	return count, totalKB, rows.Err()
+}
+
+// DeleteFindings removes every finding of a repo, for a synthetic repo whose
+// commit chain was rebuilt: its old commit SHAs no longer exist, and keeping
+// them would report each secret twice.
+func (s *Store) DeleteFindings(repoID int64) error {
+	if repoID == 0 {
+		return errors.New("delete findings: no repo id")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.db.Exec(`DELETE FROM finding WHERE repo_id=?`, repoID); err != nil {
+		return fmt.Errorf("delete findings of repo %d: %w", repoID, err)
+	}
+	return nil
 }

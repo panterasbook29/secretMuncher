@@ -5,6 +5,7 @@ package collectors
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/panterasbook29/secretMuncher/internal/engine"
@@ -41,9 +42,17 @@ const (
 	PtsVerifiedOther  = -3 // verified, but for a domain that is not ours
 )
 
-// All returns every collector in pipeline order.
+// extra holds the collectors that register themselves from their own file.
+var extra []engine.Collector
+
+// register adds collectors to All. Call it from an init function in the file
+// that defines them, so a new source never has to edit the list below.
+func register(cs ...engine.Collector) { extra = append(extra, cs...) }
+
+// All returns every collector: the core ones in pipeline order, then the
+// registered ones sorted by name so the order never depends on file names.
 func All() []engine.Collector {
-	return []engine.Collector{
+	core := []engine.Collector{
 		Variants{},
 		Homepage{},
 		Wikidata{},
@@ -68,6 +77,9 @@ func All() []engine.Collector {
 		Scanner{Tool: "trufflehog"},
 		GHCodeSearch{},
 	}
+	more := slices.Clone(extra)
+	slices.SortFunc(more, func(a, b engine.Collector) int { return strings.Compare(a.Name(), b.Name()) })
+	return append(core, more...)
 }
 
 // Finalizers returns the graph-wide derivation steps, run when a round is idle.

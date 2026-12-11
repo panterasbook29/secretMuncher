@@ -1,0 +1,26 @@
+[
+ {
+  "id": 23304,
+  "login": "example-user",
+  "full_name": "Example Name",
+  "email": "example-user@noreply.codeberg.org",
+  "html_url": "https://codeberg.org/example-user",
+  "created": "2021-01-24T17:43:21+01:00",
+  "visibility": "public",
+  "website": "example",
+  "location": "",
+  "description": "example"
+ },
+ {
+  "id": 179,
+  "login": "example-user-2",
+  "full_name": "Example Name",
+  "email": "example-user-2@noreply.codeberg.org",
+  "html_url": "https://codeberg.org/example-user-2",
+  "created": "2018-11-17T17:23:22+01:00",
+  "visibility": "public",
+  "website": "",
+  "location": "example",
+  "description": "example"
+ }
+]

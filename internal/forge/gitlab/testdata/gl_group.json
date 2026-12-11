@@ -1,0 +1,16 @@
+{
+ "id": 9970,
+ "web_url": "https://gitlab.com/groups/gitlab-org",
+ "name": "GitLab.org",
+ "path": "gitlab-org",
+ "full_name": "GitLab.org",
+ "full_path": "gitlab-org",
+ "parent_id": null,
+ "visibility": "public",
+ "created_at": "2013-09-26T06:02:04.000Z",
+ "description": "Open source software to collaborate on code",
+ "default_branch": null,
+ "wiki_access_level": "private",
+ "allowed_email_domains_list": null,
+ "marked_for_deletion_on": null
+}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="preload" as="fetch" crossorigin href="/assets/locale/en-US.88f89c9285ee.json"><script>window.__webContext={"lang":"en-US","subURL":"","localeURL":"/assets/locale/en-US.88f89c9285ee.json","externalURL":"https://try.gogs.io/"};document.documentElement.lang=window.__webContext.lang;</script>
+    <link rel="shortcut icon" href="/img/favicon.png" />
+    <title>Gogs</title>
+    <style>
+      /* Inlined so the page paints with the right theme background before the main stylesheet arrives. */
+      html {
+        background-color: #fffffe;
+      }
+      html.dark {
+        background-color: #16161a;
+      }
+    </style>
+    <script>
+      // Inlined to run before paint and avoid theme flash. Treat any value
+      // other than "light" or "dark" (missing, corrupted, "system", etc.)
+      // as a follow-the-system signal so the OS preference still wins.
+      (function () {
+        var saved = localStorage.getItem("gogs-theme");
+        var explicit = saved === "light" || saved === "dark";
+        var dark = saved === "dark" || (!explicit && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        if (dark) document.documentElement.classList.add("dark");
+        // Same rule as readGlass in src/lib/glass.ts.
+        if (localStorage.getItem("gogs-glass") === "on") document.documentElement.classList.add("glass-ui");
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-BCeElFpz.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-QTnfLwEv.js">
+    <link rel="modulepreload" crossorigin href="/assets/jsx-runtime-BGBr7uHO.js">
+    <link rel="modulepreload" crossorigin href="/assets/button-variants-CnWNYf9i.js">
+    <link rel="modulepreload" crossorigin href="/assets/tiny-invariant-CvCO-kUf.js">
+    <link rel="modulepreload" crossorigin href="/assets/unwrapDefault-ByDmBtHB.js">
+    <link rel="modulepreload" crossorigin href="/assets/preload-helper-HclGiUj8.js">
+    <link rel="modulepreload" crossorigin href="/assets/lib-CJ7_YxrL.js">
+    <link rel="modulepreload" crossorigin href="/assets/appendItems-DoYIKkF9.js">
+    <link rel="modulepreload" crossorigin href="/assets/resolveLanguages-CzMlQ0Mx.js">
+    <link rel="modulepreload" crossorigin href="/assets/formatCSSVariablePrefix-KRh9vnZf.js">
+    <link rel="modulepreload" crossorigin href="/assets/chevron-right-CrTdex7c.js">
+    <link rel="modulepreload" crossorigin href="/assets/i18next-Cn8iOH9Z.js">
+    <link rel="modulepreload" crossorigin href="/assets/url-w0pJAQJP.js">
+    <link rel="modulepreload" crossorigin href="/assets/isBuffer-BlvUQOEQ.js">
+    <link rel="modulepreload" crossorigin href="/assets/noop-DmIVkk8k.js">
+    <link rel="modulepreload" crossorigin href="/assets/d3-shape-C0CKQlHj.js">
+    <link rel="modulepreload" crossorigin href="/assets/d3-scale-_n-3DGae.js">
+    <link rel="modulepreload" crossorigin href="/assets/isArray-7pH3781W.js">
+    <link rel="modulepreload" crossorigin href="/assets/isPrototype-wOYnjPDY.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-BrwhsHWl.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

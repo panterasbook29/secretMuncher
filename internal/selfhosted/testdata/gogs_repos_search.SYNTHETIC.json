@@ -1,0 +1,12 @@
+{
+ "data": [
+  {
+   "id": 99288,
+   "owner": {"id": 123659, "username": "ff1", "login": "ff1", "full_name": "", "email": "owner@example.invalid", "avatar_url": "https://gogs.example.invalid/-/avatars/123659"},
+   "name": "dem", "full_name": "ff1/dem", "description": "", "private": false, "fork": false, "parent": null, "empty": true, "mirror": false, "size": 0,
+   "html_url": "https://gogs.example.invalid/ff1/dem", "ssh_url": "git@ssh.gogs.example.invalid:ff1/dem.git", "clone_url": "https://gogs.example.invalid/ff1/dem.git",
+   "default_branch": "main", "created_at": "2026-05-22T18:31:59Z", "updated_at": "2026-05-22T18:31:59Z"
+  }
+ ],
+ "ok": true
+}

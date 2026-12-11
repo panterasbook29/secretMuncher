@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -124,6 +125,66 @@ func (s *Store) Meta(k string) (string, error) {
 		return "", nil
 	}
 	return v, err
+}
+
+// AddMetaInt adds delta to the integer counter k (absent counts as 0) and
+// returns the new total. The read and the write are one statement, so callers
+// in other goroutines or processes never lose an increment. Request and byte
+// budgets live here so that a rerun continues from the last total.
+func (s *Store) AddMetaInt(k string, delta int64) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// The WHERE refuses to treat a non-integer value as 0, which would reset
+	// a budget without anyone noticing. It also refuses a sum that overflows,
+	// because SQLite would store it as a float and break the counter.
+	var v string
+	err := s.db.QueryRow(`INSERT INTO meta(key,value) VALUES(?1, CAST(?2 AS TEXT))
+		ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + ?2 AS TEXT)
+		WHERE CAST(CAST(value AS INTEGER) AS TEXT) = value
+		  AND typeof(CAST(value AS INTEGER) + ?2) = 'integer'
+		RETURNING value`, k, delta).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		cur, _ := s.Meta(k) // Meta does not take s.mu
+		if _, perr := strconv.ParseInt(cur, 10, 64); perr == nil && cur != "" {
+			return 0, fmt.Errorf("meta %q: adding %d to %s overflows", k, delta, cur)
+		}
+		return 0, fmt.Errorf("meta %q is not an integer counter", k)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("meta %q: add %d: %w", k, delta, err)
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("meta %q: counter is %q, not an integer", k, v)
+	}
+	return n, nil
+}
+
+// MetaInt reads an integer counter written by AddMetaInt (0 when absent).
+func (s *Store) MetaInt(k string) (int64, error) {
+	v, err := s.Meta(k)
+	if err != nil || v == "" {
+		return 0, err
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("meta %q is not an integer counter", k)
+	}
+	return n, nil
+}
+
+// LowerDepth sets an entity's depth to depth when that is shallower, and
+// reports whether it changed. Depth never increases, so a re-emission from a
+// longer chain cannot push an anchored entity past --max-depth.
+func (s *Store) LowerDepth(id int64, depth int) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`UPDATE entity SET depth=?1 WHERE id=?2 AND depth>?1`, depth, id)
+	if err != nil {
+		return false, fmt.Errorf("lower depth of entity %d: %w", id, err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // UpsertEntity inserts an entity or merges into the existing one. Data keys are

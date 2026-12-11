@@ -1,0 +1,26 @@
+[
+ {
+  "type": "directory",
+  "oid": "d03ec5ec179df58241d27d55f92a674f5f44197f",
+  "size": 0,
+  "path": "onnx"
+ },
+ {
+  "type": "file",
+  "oid": "602b71f15d40ed68c5f96330e3f3175a76a32126",
+  "size": 445,
+  "path": ".gitattributes"
+ },
+ {
+  "type": "file",
+  "oid": "90e59f00f62c654b1a88a5f127dff14df4611cdc",
+  "size": 125162496,
+  "lfs": {
+   "oid": "c966da3b74697803352ca7c6f2f220e7090a557b619de9da0c6b34d89f7825c1",
+   "size": 125162496,
+   "pointerSize": 134
+  },
+  "xetHash": "f39b58dcd1ec07aaa95eb0c2f827a00dfac2404728b60d273ab3687f73311e03",
+  "path": "64-8bits.tflite"
+ }
+]

@@ -1,0 +1,12 @@
+HTTP/1.1 200 
+Date: Thu, 10 Dec 2026 10:55:22 GMT
+Content-Type: application/vnd.org.jfrog.artifactory.storage.FolderInfo+json
+Transfer-Encoding: chunked
+Connection: keep-alive
+X-JFrog-Version: Artifactory/7.181.2 718102900
+X-Artifactory-Id: 017f50b000502efde88d551eeb7414fedfee2afe
+X-Artifactory-Node-Id: releases-artifactory-primary-1
+Cache-Control: no-store
+X-Request-ID: 22d581bd4a485b60b8e298b1de162bb8:0123456789101114:0123456789101114:0
+Strict-Transport-Security: max-age=31536000; includeSubDomains
+

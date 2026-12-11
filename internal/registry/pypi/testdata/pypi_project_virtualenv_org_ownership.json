@@ -1,0 +1,30 @@
+{
+  "ownership": {
+    "organization": "pypa",
+    "roles": [
+      {
+        "role": "Owner",
+        "user": "gaborbernat"
+      },
+      {
+        "role": "Owner",
+        "user": "pf_moore"
+      }
+    ]
+  },
+  "info": {
+    "name": "virtualenv",
+    "author_email": null,
+    "maintainer_email": "Bernat Gabor <gaborjbernat@gmail.com>, Rahul Devikar <rahuldevikar5512@gmail.com>",
+    "project_urls": {
+      "Changelog": "https://virtualenv.pypa.io/en/latest/changelog.html",
+      "Documentation": "https://virtualenv.pypa.io",
+      "Funding": "https://github.com/sponsors/gaborbernat",
+      "Homepage": "https://github.com/pypa/virtualenv",
+      "Source": "https://github.com/pypa/virtualenv",
+      "Tidelift": "https://tidelift.com/funding/github/pypi/virtualenv",
+      "Tracker": "https://github.com/pypa/virtualenv/issues",
+      "thanks.dev": "https://thanks.dev/u/gh/gaborbernat"
+    }
+  }
+}

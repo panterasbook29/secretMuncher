@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/panterasbook29/secretMuncher/internal/engine"
 	"github.com/panterasbook29/secretMuncher/internal/github"
+	"github.com/panterasbook29/secretMuncher/internal/gitx"
 	"github.com/panterasbook29/secretMuncher/internal/names"
 	"github.com/panterasbook29/secretMuncher/internal/people"
 	"github.com/panterasbook29/secretMuncher/internal/store"
@@ -54,7 +56,22 @@ func personData(n people.Name, title, location string) map[string]any {
 }
 
 func upsertPerson(out *engine.Out, n people.Name, title, location string) (int64, error) {
-	return out.Entity(KPerson, "", n.Key(), n.Full, personData(n, title, location))
+	return upsertPersonAt(out, n, title, location, 0)
+}
+
+// upsertPersonAt is upsertPerson at an anchor depth (see entityAt).
+func upsertPersonAt(out *engine.Out, n people.Name, title, location string, depth int) (int64, error) {
+	return entityAt(out, KPerson, "", n.Key(), n.Full, personData(n, title, location), depth)
+}
+
+// entityAt upserts at an anchor depth (engine.AnchorDepth for seed-domain
+// addresses and their people), or one level below the parent when depth is 0.
+// An entity that already exists only ever moves up.
+func entityAt(out *engine.Out, kind, platform, key, label string, data map[string]any, depth int) (int64, error) {
+	if depth <= 0 {
+		return out.Entity(kind, platform, key, label, data)
+	}
+	return out.EntityAt(kind, platform, key, label, data, depth)
 }
 
 // personForEmail returns the person already linked to an address, or 0.
@@ -78,9 +95,20 @@ var emailOwnerMu sync.Mutex
 // set, it creates a person from n and links the address. created reports whether
 // the person record was made here.
 func ownerOrCreate(env *engine.Env, out *engine.Out, addr string, n people.Name, create bool, location string) (pid int64, created bool, err error) {
+	return ownerOrCreateAt(env, out, addr, n, create, location, 0)
+}
+
+// ownerOrCreateAt is ownerOrCreate with the person and the address anchored at
+// depth (0 means one level below the parent). An owner that already exists is
+// moved up to that depth too, so a seed address found deep in the graph still
+// lands its person at engine.AnchorDepth.
+func ownerOrCreateAt(env *engine.Env, out *engine.Out, addr string, n people.Name, create bool, location string, depth int) (pid int64, created bool, err error) {
 	emailOwnerMu.Lock()
 	defer emailOwnerMu.Unlock()
 	if pid, err = personForEmail(env, addr); err != nil || pid != 0 || !create {
+		if err == nil && pid != 0 && depth > 0 {
+			_, err = env.Store.LowerDepth(pid, min(depth, out.Parent().Depth+1))
+		}
 		return pid, false, err
 	}
 	if people.IsRoleAddress(addr) {
@@ -90,16 +118,21 @@ func ownerOrCreate(env *engine.Env, out *engine.Out, addr string, n people.Name,
 	if err != nil {
 		return 0, false, err
 	}
-	if pid, err = upsertPerson(out, n, "", location); err != nil {
+	if pid, err = upsertPersonAt(out, n, "", location, depth); err != nil {
 		return 0, false, err
 	}
-	_, err = linkEmail(out, pid, addr, nil)
+	_, err = linkEmailAt(out, pid, addr, nil, depth)
 	return pid, existed == 0, err
 }
 
 // linkEmail creates an email entity and links it to a person (personID may be
 // 0). Role addresses (info@, consulting@, ...) are flagged and never linked.
 func linkEmail(out *engine.Out, personID int64, addr string, data map[string]any) (int64, error) {
+	return linkEmailAt(out, personID, addr, data, 0)
+}
+
+// linkEmailAt is linkEmail with the address anchored at depth (see entityAt).
+func linkEmailAt(out *engine.Out, personID int64, addr string, data map[string]any, depth int) (int64, error) {
 	addr = strings.ToLower(strings.TrimSpace(addr))
 	if people.IsRoleAddress(addr) {
 		if data == nil {
@@ -107,11 +140,26 @@ func linkEmail(out *engine.Out, personID int64, addr string, data map[string]any
 		}
 		data["role_address"], personID = true, 0
 	}
-	id, err := out.Entity(KEmail, "", addr, addr, data)
+	id, err := entityAt(out, KEmail, "", addr, addr, data, depth)
 	if err != nil || personID == 0 {
 		return id, err
 	}
 	return id, out.Edge(personID, id, "has_email")
+}
+
+// reGitLabNoreply is GitLab's private commit address, <id>-<login>@users.noreply.gitlab.com.
+var reGitLabNoreply = regexp.MustCompile(`(?i)^[0-9]+-([a-z0-9][a-z0-9_.-]*)@users\.noreply\.gitlab\.com$`)
+
+// noreplyLogin extracts the account behind a forge's private commit address:
+// platform "github" (people.NoreplyLogin) or "gitlab". The login is lower case.
+func noreplyLogin(email string) (platform, login string, ok bool) {
+	if l, ok := people.NoreplyLogin(email); ok {
+		return "github", l, true
+	}
+	if m := reGitLabNoreply.FindStringSubmatch(strings.TrimSpace(email)); m != nil {
+		return "gitlab", strings.ToLower(m[1]), true
+	}
+	return "", "", false
 }
 
 // linkAccount creates an account entity (linkedin, x, github...) and links it to a person.
@@ -196,34 +244,21 @@ type identity struct {
 	last    string
 }
 
-// MirrorPath is where a repo's bare mirror lives inside the run directory.
-func MirrorPath(env *engine.Env, platform, full string) string {
-	base, err := filepath.Abs(env.Run.Path)
-	if err != nil {
-		base = env.Run.Path
-	}
-	return filepath.Join(base, "git", platform, filepath.FromSlash(strings.ToLower(full))+".git")
-}
-
 // allowFileProtocol is only flipped by tests that clone local fixture repos.
 var allowFileProtocol = false
 
 // CloneBase is the URL prefix for GitHub clones (tests point it at local repos).
 var CloneBase = "https://github.com/"
 
+// gitCmd runs git with the hardened options of internal/gitx.
 func gitCmd(ctx context.Context, dir string, args ...string) *exec.Cmd {
-	fileProto := "never"
-	if allowFileProtocol {
-		fileProto = "always"
-	}
-	base := []string{"-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=" + fileProto, "-c", "credential.helper=",
-		// A stalled transfer (under 1 KB/s for a minute) fails instead of holding a worker forever.
-		"-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60"}
-	cmd := exec.CommandContext(ctx, "git", append(base, args...)...)
-	cmd.Dir = dir
-	// GIT_NO_LAZY_FETCH: a partial mirror must never fetch blobs one by one behind our back.
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ASKPASS=true", "GIT_NO_LAZY_FETCH=1")
-	return cmd
+	return gitCmdOpts(ctx, dir, gitx.Opts{}, args...)
+}
+
+// gitCmdOpts is gitCmd with transport options (self-hosted remotes).
+func gitCmdOpts(ctx context.Context, dir string, o gitx.Opts, args ...string) *exec.Cmd {
+	o.AllowFile = o.AllowFile || allowFileProtocol
+	return gitx.Command(ctx, dir, o, args...)
 }
 
 // mirrorLocks serializes every job that writes or reads one mirror directory
@@ -239,6 +274,10 @@ func lockMirror(dst string) func() {
 
 // Mirror creates or refreshes a blobless bare clone.
 func Mirror(ctx context.Context, dst, cloneURL string) error {
+	// The same URL rules as MirrorFull: anonymous http(s) only.
+	if err := checkRemoteURL(cloneURL, gitx.Opts{}); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	var cmd *exec.Cmd
@@ -249,7 +288,9 @@ func Mirror(ctx context.Context, dst, cloneURL string) error {
 		}
 		cmd = gitCmd(ctx, dst, args...)
 	} else {
-		_ = os.RemoveAll(dst) // leftovers of an interrupted clone
+		if err := removeMirror(dst); err != nil { // leftovers of an interrupted clone
+			return err
+		}
 		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 			return err
 		}
@@ -268,9 +309,19 @@ func (GitAuthors) Run(ctx context.Context, env *engine.Env, e store.Entity, out 
 		out.Gap("repo:"+e.Key, fmt.Sprintf("skipped author harvest: repo is %.0f MB", kb/1024))
 		return nil
 	}
-	dst := MirrorPath(env, "github", e.Key)
+	dst, err := MirrorPath(env, "github", e.Key)
+	if err != nil {
+		out.Gap("repo:"+e.Key, "skipped author harvest: "+err.Error())
+		return nil
+	}
 	defer lockMirror(dst)()
 	if err := Mirror(ctx, dst, CloneBase+e.Key+".git"); err != nil {
+		return err
+	}
+	// The measured size of the blobless clone. MirrorStats counts it only
+	// once CodeMirror sets mirror_path, and CodeMirror then replaces it with
+	// the full mirror's size.
+	if _, err := out.Entity(KRepo, e.Platform, e.Key, "", map[string]any{"disk_kb": dirKB(dst)}); err != nil {
 		return err
 	}
 	cmd := gitCmd(ctx, dst, "log", "--all", "--no-color", "--format=%an%x1f%ae%x1f%cn%x1f%ce%x1f%aI")
@@ -283,8 +334,8 @@ func (GitAuthors) Run(ctx context.Context, env *engine.Env, e store.Entity, out 
 	}
 	ids := map[string]*identity{}
 	add := func(name, email, date string) {
-		email = strings.ToLower(strings.TrimSpace(email))
-		if email == "" || !strings.Contains(email, "@") || people.IsBot(name, email) {
+		email, ok := people.NormAddr(email)
+		if !ok || people.IsBot(name, email) {
 			return
 		}
 		id := ids[email]

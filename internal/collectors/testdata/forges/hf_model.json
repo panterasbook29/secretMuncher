@@ -1,0 +1,56 @@
+{
+ "_id": "621ffdc036468d709f17434d",
+ "id": "openai-community/gpt2",
+ "author": "openai-community",
+ "sha": "607a30d783dfa663caf39e06633721c8d4cfcd7e",
+ "lastModified": "2024-02-19T10:57:45.000Z",
+ "createdAt": "2022-03-02T23:29:04.000Z",
+ "private": false,
+ "gated": false,
+ "disabled": false,
+ "usedStorage": 11977009063,
+ "library_name": "transformers",
+ "tags": [
+  "transformers",
+  "pytorch",
+  "tf",
+  "jax"
+ ],
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "blobId": "602b71f15d40ed68c5f96330e3f3175a76a32126",
+   "size": 445
+  },
+  {
+   "rfilename": "64-8bits.tflite",
+   "blobId": "90e59f00f62c654b1a88a5f127dff14df4611cdc",
+   "size": 125162496,
+   "lfs": {
+    "sha256": "c966da3b74697803352ca7c6f2f220e7090a557b619de9da0c6b34d89f7825c1",
+    "size": 125162496,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "64-fp16.tflite",
+   "blobId": "741986b58f10d46bb8c2e664da2be9f5aad7f9ea",
+   "size": 248269688,
+   "lfs": {
+    "sha256": "1ceafd82e733dd4b21570b2a86cf27556a983041806c033a55d086e0ed782cd3",
+    "size": 248269688,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "64.tflite",
+   "blobId": "ea581de86d796a5029e515ea575b9665782cc9d3",
+   "size": 495791932,
+   "lfs": {
+    "sha256": "cfcd510b239d90b71ee87d4e57a5a8c2d55b2a941e5d9fe5852298268ddbe61b",
+    "size": 495791932,
+    "pointerSize": 134
+   }
+  }
+ ]
+}

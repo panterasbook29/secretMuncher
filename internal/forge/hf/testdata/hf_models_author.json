@@ -1,0 +1,48 @@
+[
+ {
+  "_id": "6b1211889e5739bd4849a975",
+  "id": "huggingface/Qwen4-35B-A3B-processor",
+  "likes": 3,
+  "trendingScore": 2,
+  "private": false,
+  "downloads": 0,
+  "tags": [
+   "transformers",
+   "endpoints_compatible",
+   "region:us"
+  ],
+  "library_name": "transformers",
+  "createdAt": "2026-12-04T01:04:08.000Z",
+  "modelId": "huggingface/Qwen4-35B-A3B-processor"
+ },
+ {
+  "_id": "621ffdc136468d709f17bd01",
+  "id": "huggingface/CodeBERTa-language-id",
+  "likes": 69,
+  "trendingScore": 0,
+  "private": false,
+  "downloads": 858,
+  "tags": [
+   "transformers",
+   "pytorch",
+   "tf",
+   "jax",
+   "rust",
+   "roberta",
+   "text-classification",
+   "code",
+   "dataset:code_search_net",
+   "arxiv:1909.09436",
+   "base_model:huggingface/CodeBERTa-small-v1",
+   "base_model:finetune:huggingface/CodeBERTa-small-v1",
+   "license:apache-2.0",
+   "endpoints_compatible",
+   "region:us",
+   "deploy:azure"
+  ],
+  "pipeline_tag": "text-classification",
+  "library_name": "transformers",
+  "createdAt": "2022-03-02T23:29:05.000Z",
+  "modelId": "huggingface/CodeBERTa-language-id"
+ }
+]

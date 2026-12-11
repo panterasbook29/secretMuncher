@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"values\":[{\"full_name\":\"a/b\",\"mainbranch\":null,\"parent\":{\"full_name\":\"hre\"},\"links\":{\"clone\":[{\"name\":\"https\",\"c/df\":\"x\"}]}}],\"neXt\":\"00000000000\"}")

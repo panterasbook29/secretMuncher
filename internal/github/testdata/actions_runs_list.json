@@ -1,0 +1,138 @@
+{
+ "total_count": 821,
+ "workflow_runs": [
+  {
+   "id": 47815618872,
+   "name": "Check dist",
+   "node_id": "WFR_kwLOC8ppZc8AAAALIghxOA",
+   "head_branch": "fix/sparse-checkout-not-disabled",
+   "head_sha": "0495528d2e927bffbd3bd07cb6dc5d534daf7301",
+   "path": ".github/workflows/check-dist.yml",
+   "display_title": "example title",
+   "run_number": 1201,
+   "event": "pull_request",
+   "status": "completed",
+   "conclusion": "action_required",
+   "workflow_id": 12079550,
+   "check_suite_id": 129269241707,
+   "check_suite_node_id": "CS_kwDOC8ppZc8AAAAeGQwXaw",
+   "url": "https://api.github.com/repos/actions/checkout/actions/runs/47815618872",
+   "html_url": "https://github.com/actions/checkout/actions/runs/47815618872",
+   "pull_requests": [],
+   "created_at": "2026-12-07T12:00:22Z",
+   "updated_at": "2026-12-07T12:00:22Z",
+   "actor": {
+    "login": "octocat",
+    "id": 583231,
+    "type": "User"
+   },
+   "run_attempt": 1,
+   "referenced_workflows": [],
+   "run_started_at": "2026-12-07T12:00:22Z",
+   "triggering_actor": {
+    "login": "octocat",
+    "id": 583231,
+    "type": "User"
+   },
+   "jobs_url": "https://api.github.com/repos/actions/checkout/actions/runs/47815618872/jobs",
+   "logs_url": "https://api.github.com/repos/actions/checkout/actions/runs/47815618872/logs",
+   "check_suite_url": "https://api.github.com/repos/actions/checkout/check-suites/129269241707",
+   "artifacts_url": "https://api.github.com/repos/actions/checkout/actions/runs/47815618872/artifacts",
+   "cancel_url": "https://api.github.com/repos/actions/checkout/actions/runs/47815618872/cancel",
+   "rerun_url": "https://api.github.com/repos/actions/checkout/actions/runs/47815618872/rerun",
+   "previous_attempt_url": null,
+   "workflow_url": "https://api.github.com/repos/actions/checkout/actions/workflows/12079550",
+   "head_commit": {
+    "id": "0495528d2e927bffbd3bd07cb6dc5d534daf7301",
+    "tree_id": "70bd6df4680ff04f096e1f2f57e02c8b23e7d927",
+    "message": "example commit message",
+    "timestamp": "2026-12-07T12:00:11Z",
+    "author": {
+     "name": "Example Dev",
+     "email": "dev@example.com"
+    },
+    "committer": {
+     "name": "Example Dev",
+     "email": "dev@example.com"
+    }
+   },
+   "repository": {
+    "id": 197814629,
+    "full_name": "actions/checkout",
+    "private": false
+   },
+   "head_repository": {
+    "id": 913822396,
+    "full_name": "octocat/checkout",
+    "private": false
+   }
+  },
+  {
+   "id": 47815618817,
+   "name": "Build and Test",
+   "node_id": "WFR_kwLOC8ppZc8AAAALIghxAQ",
+   "head_branch": "fix/sparse-checkout-not-disabled",
+   "head_sha": "0495528d2e927bffbd3bd07cb6dc5d534daf7301",
+   "path": ".github/workflows/test.yml",
+   "display_title": "example title",
+   "run_number": 1884,
+   "event": "pull_request",
+   "status": "completed",
+   "conclusion": "action_required",
+   "workflow_id": 3160,
+   "check_suite_id": 129269241545,
+   "check_suite_node_id": "CS_kwDOC8ppZc8AAAAeGQwWyQ",
+   "url": "https://api.github.com/repos/actions/checkout/actions/runs/47815618817",
+   "html_url": "https://github.com/actions/checkout/actions/runs/47815618817",
+   "pull_requests": [],
+   "created_at": "2026-12-07T12:00:22Z",
+   "updated_at": "2026-12-07T12:00:22Z",
+   "actor": {
+    "login": "octocat",
+    "id": 583231,
+    "type": "User"
+   },
+   "run_attempt": 1,
+   "referenced_workflows": [],
+   "run_started_at": "2026-12-07T12:00:22Z",
+   "triggering_actor": {
+    "login": "octocat",
+    "id": 583231,
+    "type": "User"
+   },
+   "jobs_url": "https://api.github.com/repos/actions/checkout/actions/runs/47815618817/jobs",
+   "logs_url": "https://api.github.com/repos/actions/checkout/actions/runs/47815618817/logs",
+   "check_suite_url": "https://api.github.com/repos/actions/checkout/check-suites/129269241545",
+   "artifacts_url": "https://api.github.com/repos/actions/checkout/actions/runs/47815618817/artifacts",
+   "cancel_url": "https://api.github.com/repos/actions/checkout/actions/runs/47815618817/cancel",
+   "rerun_url": "https://api.github.com/repos/actions/checkout/actions/runs/47815618817/rerun",
+   "previous_attempt_url": null,
+   "workflow_url": "https://api.github.com/repos/actions/checkout/actions/workflows/3160",
+   "head_commit": {
+    "id": "0495528d2e927bffbd3bd07cb6dc5d534daf7301",
+    "tree_id": "70bd6df4680ff04f096e1f2f57e02c8b23e7d927",
+    "message": "example commit message",
+    "timestamp": "2026-12-07T12:00:11Z",
+    "author": {
+     "name": "Example Dev",
+     "email": "dev@example.com"
+    },
+    "committer": {
+     "name": "Example Dev",
+     "email": "dev@example.com"
+    }
+   },
+   "repository": {
+    "id": 197814629,
+    "full_name": "actions/checkout",
+    "private": false
+   },
+   "head_repository": {
+    "id": 913822396,
+    "full_name": "octocat/checkout",
+    "private": false
+   }
+  }
+ ],
+ "_note": "Real response of GET /repos/actions/checkout/actions/runs?per_page=2 (2026-12-10); person identifiers replaced, nested repository objects trimmed."
+}

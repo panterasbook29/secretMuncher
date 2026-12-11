@@ -1,0 +1,12 @@
+HTTP/1.1 200 OK
+Date: Thu, 10 Dec 2026 10:54:41 GMT
+Server: Nexus/2.15.2-03 Noelios-Restlet-Engine/1.1.6-SONATYPE-5348-V8
+X-Frame-Options: SAMEORIGIN
+X-Content-Type-Options: nosniff
+Content-Security-Policy: sandbox allow-forms allow-modals allow-popups allow-presentation allow-scripts allow-top-navigation
+X-Content-Security-Policy: sandbox allow-forms allow-modals allow-popups allow-presentation allow-scripts allow-top-navigation
+Content-Type: application/json;charset=utf-8
+Vary: Accept-Charset,Accept-Encoding,Accept-Language,Accept
+Content-Length: 753
+Via: 1.1 repository-new.apache.org
+

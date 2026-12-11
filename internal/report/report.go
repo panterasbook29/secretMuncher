@@ -53,6 +53,8 @@ type Report struct {
 	// PrivateDropped counts private repos left out because their owner is
 	// not tied to the company.
 	PrivateDropped int `json:"private_repos_dropped"`
+	// Leads are things the run saw and did not follow (leads.go).
+	Leads []Lead `json:"leads,omitempty"`
 }
 
 // TrainingCount is how much of the secret output is training material.
@@ -225,6 +227,7 @@ func Build(d run.Dir, s *store.Store) (*Report, error) {
 	tied := tiedOwners(s, rep.Items)
 	rep.Items = dropPrivate(rep, tied)
 	rep.Mentions = classifyMentions(rep.Items, tied)
+	rep.Leads = buildLeads(rep.Items)
 	if rep.Idents, err = buildIdentities(s); err != nil {
 		return nil, err
 	}
@@ -239,34 +242,66 @@ func Build(d run.Dir, s *store.Store) (*Report, error) {
 	return rep, nil
 }
 
-// Write emits report.json and report.md into the run directory.
-func Write(d run.Dir, rep *Report) (string, string, error) {
+// WriteOptions turns optional report files off.
+type WriteOptions struct {
+	NoXLSX bool // --no-xlsx: do not write report.xlsx
+}
+
+// Written are the paths of the report files Write produced.
+type Written struct {
+	JSON, Markdown, CSV string
+	// XLSX is the workbook, "" when it was turned off or could not be
+	// written.
+	XLSX string
+	// XLSXErr is why the workbook could not be written. The other files
+	// are complete regardless: the workbook is a convenience copy.
+	XLSXErr error
+}
+
+// Write emits report.json, report.md, findings.csv and report.xlsx into the
+// run directory. A workbook failure is returned in Written.XLSXErr, not as
+// the error, so it never fails the other files.
+func Write(d run.Dir, rep *Report, o WriteOptions) (Written, error) {
+	var w Written
 	jp := filepath.Join(d.Path, "report.json")
 	b, err := json.MarshalIndent(rep, "", "  ")
 	if err != nil {
-		return "", "", err
+		return w, err
 	}
 	if err := os.WriteFile(jp, b, 0o640); err != nil {
-		return "", "", err
+		return w, err
 	}
+	w.JSON = jp
 	mp := filepath.Join(d.Path, "report.md")
 	f, err := os.OpenFile(mp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640)
 	if err != nil {
-		return "", "", err
+		return w, err
 	}
 	bw := bufio.NewWriter(f)
 	Markdown(bw, rep)
 	if err := bw.Flush(); err != nil {
 		f.Close()
-		return "", "", err
+		return w, err
 	}
 	if err := f.Close(); err != nil {
-		return "", "", err
+		return w, err
 	}
-	if err := WriteFindingsCSV(filepath.Join(d.Path, "findings.csv"), rep); err != nil {
-		return jp, mp, err
+	w.Markdown = mp
+	cp := filepath.Join(d.Path, "findings.csv")
+	if err := WriteFindingsCSV(cp, rep); err != nil {
+		return w, err
 	}
-	return jp, mp, nil
+	w.CSV = cp
+	if o.NoXLSX {
+		return w, nil
+	}
+	xp := filepath.Join(d.Path, XLSXName)
+	if err := WriteXLSX(xp, rep); err != nil {
+		w.XLSXErr = fmt.Errorf("%s: %w", xp, err)
+		return w, nil
+	}
+	w.XLSX = xp
+	return w, nil
 }
 
 func pick(items []Item, kind string, minPts float64) []Item {
@@ -489,13 +524,26 @@ var reService = regexp.MustCompile(`(?i)(bot|ci|deploy|build|release|automation|
 
 func esc(v string) string { return strings.ReplaceAll(strings.ReplaceAll(v, "|", `\|`), "\n", " ") }
 
+// activeLine states the rules of engagement the run was made under, so a
+// reader can tell whether the company's own hosts were contacted.
+func activeLine(c run.Config) string {
+	if !c.Active {
+		return "Active checks: off (passive sources only, the company's own hosts were not contacted beyond its public site)"
+	}
+	if c.RoE != "" {
+		return "Active checks: on (rules of engagement: " + esc(c.RoE) + ")"
+	}
+	return "Active checks: on (no rules-of-engagement file)"
+}
+
 // Markdown renders the human report.
 func Markdown(w io.Writer, rep *Report) {
 	p := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
 	p("# secretMuncher report: %s", rep.Run.Company)
 	p("")
 	p("Domains: %s  ", strings.Join(rep.Run.Domains, ", "))
-	p("Created: %s", rep.Run.Created)
+	p("Created: %s  ", rep.Run.Created)
+	p("%s", activeLine(rep.Run))
 	p("")
 	var kinds []string
 	for k := range rep.Counts {
@@ -710,6 +758,8 @@ func Markdown(w io.Writer, rep *Report) {
 			p("%s", l)
 		}
 	}
+
+	leadsMarkdown(w, rep.Leads)
 
 	p("\n## Job boards\n")
 	p("| Board | Tier | Postings | Tech | On-domain hosts |")

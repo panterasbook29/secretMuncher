@@ -1,0 +1,28 @@
+[
+ {
+  "_id": "6ac907290fdd3575a69e0c14",
+  "id": "huggingface/moe-blogpost",
+  "likes": 986,
+  "trendingScore": 28,
+  "private": false,
+  "sdk": "docker",
+  "tags": [
+   "docker",
+   "region:us"
+  ],
+  "createdAt": "2026-10-09T15:24:25.000Z"
+ },
+ {
+  "_id": "66a5b3924b71968aa62de0c5",
+  "id": "huggingface/hub-stats",
+  "likes": 100,
+  "trendingScore": 12,
+  "private": false,
+  "sdk": "static",
+  "tags": [
+   "static",
+   "region:us"
+  ],
+  "createdAt": "2024-07-28T02:57:22.000Z"
+ }
+]

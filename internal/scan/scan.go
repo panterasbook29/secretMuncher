@@ -39,6 +39,10 @@ type Finding struct {
 	Match   string
 	Decoder string // TruffleHog: PLAIN, BASE64, UTF16, ESCAPED_UNICODE
 	RawV2   string // TruffleHog: detector-specific full value (e.g. SQLServer password)
+	// Meta holds scanner details that have no field of their own (Kingfisher's
+	// original rule id, archive member, unreferenced blob id, date precision).
+	// It is nil for gitleaks and TruffleHog.
+	Meta map[string]string
 }
 
 // Hash is the dedupe key of a secret value.
@@ -82,11 +86,31 @@ func gitEnv() []string {
 		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0=/dev/null")
 }
 
+// errTimedOut marks a run that was stopped by its deadline or by ctx.
+var errTimedOut = errors.New("timed out")
+
 func run(ctx context.Context, timeout time.Duration, bin string, args ...string) ([]byte, error) {
+	out, _, err := runCode(ctx, timeout, gitEnv(), bin, args...)
+	return out, err
+}
+
+// runCode runs a scanner like run, but with an explicit environment, and also
+// returns the exit code so a caller can tell a "findings" exit from a failure.
+// The code is -1 when the process did not exit by itself (not started, killed,
+// timed out). Any nonzero exit still comes with an error carrying the tail of
+// stderr.
+func runCode(ctx context.Context, timeout time.Duration, env []string, bin string, args ...string) ([]byte, int, error) {
+	out, _, code, err := runFull(ctx, timeout, env, bin, args...)
+	return out, code, err
+}
+
+// runFull is runCode that also returns what the process wrote to stderr on a
+// clean exit: some scanners report a failed step there and still exit 0.
+func runFull(ctx context.Context, timeout time.Duration, env []string, bin string, args ...string) ([]byte, []byte, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = gitEnv()
+	cmd.Env = env
 	// Own process group, killed whole on timeout: gitleaks' git log and
 	// TruffleHog's clone are children that would otherwise outlive it.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -95,17 +119,61 @@ func run(ctx context.Context, timeout time.Duration, bin string, args ...string)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
+	code := -1
+	if cmd.ProcessState != nil {
+		code = cmd.ProcessState.ExitCode()
+	}
 	if ctx.Err() != nil {
-		return stdout.Bytes(), fmt.Errorf("%s timed out after %s", filepath.Base(bin), timeout)
+		return stdout.Bytes(), stderr.Bytes(), -1, fmt.Errorf("%s %w after %s", filepath.Base(bin), errTimedOut, timeout)
 	}
 	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if len(msg) > 400 {
 			msg = msg[len(msg)-400:]
 		}
-		return stdout.Bytes(), fmt.Errorf("%s: %v: %s", filepath.Base(bin), err, msg)
+		return stdout.Bytes(), stderr.Bytes(), code, fmt.Errorf("%s: %v: %s", filepath.Base(bin), err, msg)
 	}
-	return stdout.Bytes(), nil
+	return stdout.Bytes(), stderr.Bytes(), code, nil
+}
+
+// ErrGitLog marks a gitleaks run whose git log failed. gitleaks then exits 0
+// with an empty or partial report, which must never be read as a clean repo.
+var ErrGitLog = errors.New("gitleaks could not read the git history")
+
+var reANSI = regexp.MustCompile("\\x1b\\[[0-9;]*m")
+
+// gitleaksGitError returns git's message when gitleaks reported that its git
+// log wrote an error (a missing or corrupt object, a bad option), "" for a
+// clean run. gitleaks marks that with error="stderr is not empty" after the
+// [git] line. Warnings it scans past (rename limits, auto-packing) never get
+// that mark.
+func gitleaksGitError(stderr []byte) string {
+	var gitLine string
+	failed := false
+	for _, l := range strings.Split(reANSI.ReplaceAllString(string(stderr), ""), "\n") {
+		if _, msg, ok := strings.Cut(l, "[git] "); ok {
+			msg = strings.TrimSpace(msg)
+			if gitLine == "" {
+				gitLine = msg
+			}
+			if strings.HasPrefix(msg, "fatal:") || strings.HasPrefix(msg, "error:") {
+				gitLine, failed = msg, true
+			}
+		}
+		if strings.Contains(l, "stderr is not empty") {
+			failed = true
+		}
+	}
+	if !failed {
+		return ""
+	}
+	if gitLine == "" {
+		gitLine = "git log wrote to stderr"
+	}
+	if len(gitLine) > 200 {
+		gitLine = gitLine[:200]
+	}
+	return gitLine
 }
 
 // reSafeAuthor accepts plain email addresses only (no spaces, no leading dash).
@@ -135,11 +203,15 @@ func Gitleaks(ctx context.Context, bin, repo, workDir string, authors []string) 
 			return nil, nil // nothing in scope to scan
 		}
 	}
-	_, err := run(ctx, Timeout, bin, "git", "--no-banner", "--no-color", "--log-level", "error",
+	_, stderr, _, err := runFull(ctx, Timeout, gitEnv(), bin, "git", "--no-banner", "--no-color", "--log-level", "error",
 		"--report-format", "json", "--report-path", report, "--exit-code", "0",
 		"--log-opts", logOpts, repo)
 	if err != nil {
 		return nil, err
+	}
+	if msg := gitleaksGitError(stderr); msg != "" {
+		_ = os.Remove(report) // partial, and it holds raw secrets
+		return nil, fmt.Errorf("%w: %s", ErrGitLog, msg)
 	}
 	b, err := os.ReadFile(report)
 	_ = os.Remove(report) // holds raw secrets; they belong in run.db only

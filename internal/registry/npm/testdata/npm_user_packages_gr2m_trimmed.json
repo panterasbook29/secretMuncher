@@ -1,0 +1,14 @@
+{
+  "fsdown": "write",
+  "pouchdb-adapter-fs": "write",
+  "@gr2m/express-pouchdb": "write",
+  "@gr2m/hapi-to-express": "write",
+  "@gr2m/post-install-test": "write",
+  "@octokit/fixtures": "write",
+  "octokit-rest-plugin-example": "write",
+  "octokit-rest-plugin-add-endpoints": "write",
+  "selsa": "write",
+  "travis-deploy-once": "write",
+  "@octokit/fixtures-server": "write",
+  "before-after-hook": "write"
+}

@@ -110,7 +110,7 @@ func TestGitAuthorsAndEmailFormat(t *testing.T) {
 	if len(accts) != 1 || accts[0].Key != "bobdev" {
 		t.Errorf("noreply account: %+v", accts)
 	}
-	if _, err := os.Stat(MirrorPath(env, "github", "acme/api")); err != nil {
+	if _, err := os.Stat(mustMirrorPath(t, env, "github", "acme/api")); err != nil {
 		t.Errorf("mirror not kept: %v", err)
 	}
 

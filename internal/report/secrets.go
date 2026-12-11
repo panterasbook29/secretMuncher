@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,6 +16,7 @@ import (
 	"github.com/panterasbook29/secretMuncher/internal/locctx"
 	"github.com/panterasbook29/secretMuncher/internal/scan"
 	"github.com/panterasbook29/secretMuncher/internal/store"
+	"github.com/panterasbook29/secretMuncher/internal/weblink"
 )
 
 // Location is one place a secret was found. The raw secret is never exported.
@@ -27,6 +27,7 @@ type Location struct {
 	Rule     string `json:"rule"`
 	File     string `json:"file"`
 	Commit   string `json:"commit"`
+	Version  string `json:"version,omitempty"` // package version or CI run an artifact commit stands for, "" for real git
 	Line     int    `json:"line"`
 	Author   string `json:"author"`
 	Email    string `json:"email"`
@@ -34,6 +35,7 @@ type Location struct {
 	OnBranch int    `json:"on_branch"`
 	InHead   int    `json:"in_head"`
 	URL      string `json:"url"`
+	URLExact bool   `json:"url_exact"` // URL opens the file at Line in a verified format
 	Context  string `json:"context,omitempty"`
 
 	Affiliated bool     `json:"company_author"`
@@ -77,31 +79,12 @@ type secretStats struct {
 	TrainingRepos       map[string]bool
 }
 
+// rankLocation is Rank, replaceable in tests to see the Signals that
+// buildSecrets derives from the run database.
+var rankLocation = Rank
+
 var scopeRank = map[string]int{
 	collectors.ScopeCompany: 0, collectors.ScopeWiki: 1, collectors.ScopeEmployee: 2, collectors.ScopeGist: 3, collectors.ScopeWorkEmail: 4,
-}
-
-func locationURL(repo store.Entity, f store.Finding) string {
-	switch repo.Platform {
-	case "github":
-		full := repo.Label
-		if strings.HasSuffix(repo.Key, collectors.WikiSuffix) {
-			return "https://github.com/" + strings.TrimSuffix(repo.Key, collectors.WikiSuffix) + "/wiki"
-		}
-		if f.Commit == "" {
-			return ""
-		}
-		u := "https://github.com/" + full + "/blob/" + f.Commit + "/" + (&url.URL{Path: f.File}).EscapedPath()
-		if f.Line > 0 {
-			u += fmt.Sprintf("#L%d", f.Line)
-		}
-		return u
-	case "gist":
-		if u, _ := repo.Data["url"].(string); u != "" && f.Commit != "" {
-			return u + "/" + f.Commit
-		}
-	}
-	return ""
 }
 
 func buildSecrets(st *store.Store, o rankOpts) ([]Secret, secretStats, error) {
@@ -117,7 +100,7 @@ func buildSecrets(st *store.Store, o rankOpts) ([]Secret, secretStats, error) {
 	has40 := map[string]bool{}                // repo|commit -> an AWS secret-shaped value is nearby
 	repoHashes := map[int64]map[string]bool{} // repo -> secret hashes found there
 	for i, f := range fs {
-		if f.Rule == "private-key" || f.Rule == "PrivateKey" {
+		if rule := CanonRule(f.Rule); rule == "private-key" || rule == "PrivateKey" {
 			key[i] = PEMGroupKey(f.Secret)
 		}
 		if key[i] == "" {
@@ -126,7 +109,7 @@ func buildSecrets(st *store.Store, o rankOpts) ([]Secret, secretStats, error) {
 		if scanners[key[i]] == nil {
 			scanners[key[i]] = map[string]bool{}
 		}
-		scanners[key[i]][f.Scanner] = true
+		scanners[key[i]][ScannerFamily(f.Scanner, f.Rule)] = true
 		if reAWSSecret.MatchString(strings.TrimSpace(f.Secret)) || (f.Scanner == "trufflehog" && f.Rule == "AWS") {
 			has40[fmt.Sprint(f.RepoID, "|", f.Commit)] = true
 		}
@@ -143,6 +126,17 @@ func buildSecrets(st *store.Store, o rankOpts) ([]Secret, secretStats, error) {
 		rawSecrets[fileValue(f.RepoID, f.File, strings.TrimSpace(f.Secret))] = true
 	}
 	repos := map[int64]store.Entity{}
+	// sourceRepos lists the repos a package repo links as its source (the
+	// "source" edge packages.go writes), read once per repo.
+	sources := map[int64][]int64{}
+	sourceRepos := func(id int64) []int64 {
+		ids, ok := sources[id]
+		if !ok {
+			ids, _ = st.Neighbors(id, "source")
+			sources[id] = ids
+		}
+		return ids
+	}
 	repoOf := func(id int64) (store.Entity, bool) {
 		if r, ok := repos[id]; ok {
 			return r, true
@@ -173,7 +167,7 @@ func buildSecrets(st *store.Store, o rankOpts) ([]Secret, secretStats, error) {
 		g.Scopes = addUnique(g.Scopes, scope)
 		g.InHead = g.InHead || f.InHead == 1
 		g.OnBranch = g.OnBranch || f.OnBranch == 1
-		affiliated := aff.is(f.Email)
+		affiliated := aff.isFor(repo, f.Author, f.Email)
 		ctx := locctx.Parse(f.Ctx)
 		var extra struct {
 			Decoder string `json:"decoder"`
@@ -181,7 +175,7 @@ func buildSecrets(st *store.Store, o rankOpts) ([]Secret, secretStats, error) {
 		}
 		_ = json.Unmarshal([]byte(f.Extra), &extra)
 		sig := Signals{
-			Rule: f.Rule, Scanner: f.Scanner, Secret: f.Secret, Match: f.Match, File: f.File, Commit: f.Commit, Scope: scope,
+			Rule: CanonRule(f.Rule), Scanner: f.Scanner, Source: sourceOf(str(repo.Data, "artifact")), Secret: f.Secret, Match: f.Match, File: f.File, Commit: f.Commit, Scope: scope,
 			Repo: repo.Platform + ":" + repo.Label, RepoDesc: str(repo.Data, "description"), Decoder: extra.Decoder, RawV2: extra.RawV2,
 			Affiliated: affiliated, InHead: f.InHead == 1, Upstream: upstreamCommit(repo, affiliated, ctx),
 			Scanners: len(scanners[key[i]]), CommitHas40: has40[fmt.Sprint(f.RepoID, "|", f.Commit)],
@@ -195,7 +189,17 @@ func buildSecrets(st *store.Store, o rankOpts) ([]Secret, secretStats, error) {
 				}
 			}
 		}
-		r := Rank(sig)
+		if artPackageSource(sig.Source) {
+			// A package has no fork parent. Its linked source repo stands
+			// in for one, for the build-output rule (fp_artifact.go).
+			for _, pid := range sourceRepos(repo.ID) {
+				if pr, ok := repoOf(pid); ok && str(pr.Data, "mirror") == "full" {
+					sig.ParentInScope = true
+					sig.ParentHasHash = sig.ParentHasHash || repoHashes[pid][valueHash(f)]
+				}
+			}
+		}
+		r := rankLocation(sig)
 		stats.Locations++
 		if TrainingMaterial(sig) {
 			stats.Training++
@@ -219,10 +223,11 @@ func buildSecrets(st *store.Store, o rankOpts) ([]Secret, secretStats, error) {
 				}
 			}
 		}
+		link, exact := weblink.Location(repo, f)
 		g.Locations = append(g.Locations, Location{
 			Repo: repo.Platform + ":" + repo.Label, Scope: scope, Scanner: f.Scanner, Rule: f.Rule, File: f.File, Commit: f.Commit,
-			Line: f.Line, Author: f.Author, Email: f.Email, Date: f.Date, OnBranch: f.OnBranch, InHead: f.InHead,
-			URL: locationURL(repo, f), Context: f.Context, Affiliated: affiliated, Score: r.Score, Reasons: r.Reasons,
+			Version: weblink.Version(repo, f.Commit), Line: f.Line, Author: f.Author, Email: f.Email, Date: f.Date, OnBranch: f.OnBranch, InHead: f.InHead,
+			URL: link, URLExact: exact, Context: f.Context, Affiliated: affiliated, Score: r.Score, Reasons: r.Reasons,
 			Class: r.Class, Outcome: r.Outcome, Why: r.Why, Key: keyName,
 		})
 	}
@@ -363,7 +368,7 @@ func secretsMarkdown(w io.Writer, rep *Report) {
 		return
 	}
 	folded := bulkGeneric(rep.Secrets)
-	p("| # | Tier | Rule | Secret | Best location | Author email | In HEAD | On a branch | Locations | Why |")
+	p("| # | Tier | Rule | Secret | Best location | Author email | In HEAD / latest | On a branch | Locations | Why |")
 	p("|---|---|---|---|---|---|---|---|---|---|")
 	low := 0
 	for i, s := range rep.Secrets {
@@ -409,7 +414,7 @@ func secretsMarkdown(w io.Writer, rep *Report) {
 // before the scanner stripped HCL quotes are stored quoted: they hash as the
 // unquoted value, so old and new rows of one password group together.
 func valueHash(f store.Finding) string {
-	if f.Rule == "hashicorp-tf-password" {
+	if CanonRule(f.Rule) == "hashicorp-tf-password" {
 		if u := scan.Unquote(f.Secret); u != f.Secret {
 			return scan.Hash(u)
 		}
@@ -573,8 +578,8 @@ func WriteFindingsCSV(path string, rep *Report) error {
 		}
 		_ = w.Write(rec)
 	}
-	write([]string{"secret_id", "tier", "score", "reasons", "secret_hash", "redacted", "rule", "scanner", "scope", "repo", "file", "line", "commit",
-		"author", "email", "company_author", "date", "on_branch", "in_head", "url", "context"})
+	write([]string{"secret_id", "tier", "score", "reasons", "secret_hash", "redacted", "rule", "scanner", "scope", "repo", "file", "line", "commit", "version",
+		"author", "email", "company_author", "date", "on_branch", "in_head", "url", "url_exact", "context"})
 	for i, s := range rep.Secrets {
 		for _, l := range s.Locations {
 			ctx := l.Context
@@ -585,8 +590,8 @@ func WriteFindingsCSV(path string, rep *Report) error {
 			if l.Outcome != "" {
 				reasons = l.Outcome + ": " + l.Why + "; " + reasons
 			}
-			write([]string{fmt.Sprint(i + 1), s.Tier, fmt.Sprint(l.Score), reasons, s.Hash, s.Redacted, l.Rule, l.Scanner, l.Scope, l.Repo, l.File, fmt.Sprint(l.Line), l.Commit,
-				l.Author, l.Email, fmt.Sprint(l.Affiliated), l.Date, yesNo(l.OnBranch), yesNo(l.InHead), l.URL, ctx})
+			write([]string{fmt.Sprint(i + 1), s.Tier, fmt.Sprint(l.Score), reasons, s.Hash, s.Redacted, l.Rule, l.Scanner, l.Scope, l.Repo, l.File, fmt.Sprint(l.Line), l.Commit, l.Version,
+				l.Author, l.Email, fmt.Sprint(l.Affiliated), l.Date, yesNo(l.OnBranch), yesNo(l.InHead), l.URL, fmt.Sprint(l.URLExact), ctx})
 		}
 	}
 	w.Flush()

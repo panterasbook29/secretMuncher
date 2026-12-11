@@ -1,0 +1,20 @@
+HTTP/2 403 
+server: Jetty(12.1.14)
+date: Thu, 10 Dec 2026 10:52:48 GMT
+vary: Accept-Encoding
+x-content-type-options: nosniff
+reporting-endpoints: content-security-policy: https://ci.jenkins.io/content-security-policy-reporting-endpoint/vDiESXJsbsxTxcjy1Oz3xPJso-UOllAKwQFmhWEraWk=:YW5vbnltb3Vz::Lw==
+content-security-policy: base-uri 'none'; default-src 'self'; form-action 'self'; frame-ancestors 'self'; img-src 'self' data: https://avatars.githubusercontent.com; script-src 'report-sample' 'self' usage.jenkins.io; style-src 'report-sample' 'self' 'unsafe-inline'; report-to content-security-policy; report-uri https://ci.jenkins.io/content-security-policy-reporting-endpoint/vDiESXJsbsxTxcjy1Oz3xPJso-UOllAKwQFmhWEraWk=:YW5vbnltb3Vz::Lw==
+expires: Thu, 01 Jan 1970 00:00:00 GMT
+content-type: text/html;charset=utf-8
+x-hudson: 1.395
+x-jenkins: 2.580.3
+x-jenkins-session: 78a40ef7
+x-you-are-authenticated-as: anonymous
+x-you-are-in-group-disabled: JENKINS-39402: use -Dhudson.security.AccessDeniedException2.REPORT_GROUP_HEADERS=true or use /whoAmI to diagnose
+x-required-permission: hudson.model.Hudson.Read
+x-permission-implied-by: hudson.security.Permission.GenericRead
+x-permission-implied-by: hudson.model.Hudson.Administer
+set-cookie: JSESSIONID.dd91c38b=redacted; Path=/; Secure; HttpOnly; SameSite=Lax
+via: 2.0 ci.jenkins.io
+

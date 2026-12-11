@@ -1,0 +1,13 @@
+HTTP/2 200 
+cache-control: max-age=0, private, must-revalidate
+content-type: text/html; charset=utf-8
+x-frame-options: SAMEORIGIN
+date: Thu, 10 Dec 2026 10:51:03 GMT
+x-server-name: s_forgejo_secondary_aburayama
+strict-transport-security: max-age=63072000; includeSubDomains; preload;
+permissions-policy: interest-cohort=()
+alt-svc: h3=":443";ma=2592000;
+x-backend-name: b_forgejo_secondary
+ratelimit-policy: "baseline";q=2000;w=600
+ratelimit: "baseline";r=1999;t=600
+

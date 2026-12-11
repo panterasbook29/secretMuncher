@@ -1,0 +1,65 @@
+{
+ "total_count": 7,
+ "jobs": [
+  {
+   "id": 145043926110,
+   "run_id": 47333809051,
+   "workflow_name": "Build and Test",
+   "head_branch": "fix-workflow-run-pin-check-v2",
+   "run_url": "https://api.github.com/repos/actions/checkout/actions/runs/47333809051",
+   "run_attempt": 1,
+   "node_id": "CR_kwDOC8ppZc8AAAAhxUqsXg",
+   "head_sha": "830bba2f1cc1b527ff6dc92c77bff8bff9435eda",
+   "url": "https://api.github.com/repos/actions/checkout/actions/jobs/145043926110",
+   "html_url": "https://github.com/actions/checkout/actions/runs/47333809051/job/145043926110",
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-04T12:23:34Z",
+   "started_at": "2026-12-04T12:23:36Z",
+   "completed_at": "2026-12-04T12:23:48Z",
+   "name": "test-git-container",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 1,
+     "started_at": "2026-12-04T12:23:37Z",
+     "completed_at": "2026-12-04T12:23:38Z"
+    },
+    {
+     "name": "Initialize containers",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 2,
+     "started_at": "2026-12-04T12:23:38Z",
+     "completed_at": "2026-12-04T12:23:40Z"
+    },
+    {
+     "name": "Checkout",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 3,
+     "started_at": "2026-12-04T12:23:40Z",
+     "completed_at": "2026-12-04T12:23:42Z"
+    },
+    {
+     "name": "Checkout basic",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 4,
+     "started_at": "2026-12-04T12:23:42Z",
+     "completed_at": "2026-12-04T12:23:42Z"
+    }
+   ],
+   "check_run_url": "https://api.github.com/repos/actions/checkout/check-runs/145043926110",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "runner_id": 1025527470,
+   "runner_name": "GitHub Actions 1025527470",
+   "runner_group_id": 0,
+   "runner_group_name": "GitHub Actions"
+  }
+ ]
+}
